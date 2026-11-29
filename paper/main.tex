@@ -31,8 +31,9 @@
 \title{Smart Print Cost Intelligence: A Local-First, OS-Level Print Middleware with Calibrated CMYK Costing and Multi-Printer Optimization}
 
 \author{
-\IEEEauthorblockN{Sanskar (TheFakeCreator) and Contributors}
-\IEEEauthorblockA{\textit{Department of Computer Science \& Open-Source Systems}\\
+\IEEEauthorblockN{Sanskar Gupta (TheFakeCreator) and Contributors}
+\IEEEauthorblockA{\textit{Department of Electrical Engineering}\\
+\textit{NIT Raipur Open Source Organization (NITRROSO)}\\
 National Institute of Technology Raipur, India\\
 \texttt{https://github.com/TheFakeCreator/smart-print-cost-intelligence}}
 }
@@ -369,6 +370,33 @@ Figure~\ref{fig:calibration} plots $\alpha_{\text{cal}, k}$ over six cartridge-r
 \caption{Convergence of learned calibration multiplier $\alpha_{\text{cal}}$ toward true physical usage over 6 replacement cycles.}
 \label{fig:calibration}
 \end{figure}
+
+\subsection{Unit-Economics Audit: Is INR~0.50/Page Actually Profitable?}
+Many Indian campus photocopy shops advertise flat \textbf{INR~0.50/page} printing. Using our \texttt{spci-core} cost accounting model, Table~\ref{tab:half_rupee} audits five realistic operating regimes to determine whether such shops are genuinely profitable or operating at an unrecognized economic loss:
+\begin{itemize}
+    \item \textbf{Simplex at INR~0.50/Page Is Strictly Loss-Making:} Even with wholesale 70\,GSM paper (INR~0.38/sheet), third-party refilled toner (INR~180 per 2,200 pages), and 40,000 pages/month scale, single-sided printing incurs a true base cost of \textbf{INR~0.68/side} (a net loss of \textbf{$-$INR~0.18/side}); with OEM cartridges, the loss deepens to \textbf{$-$INR~0.89/side}.
+    \item \textbf{The Narrow Break-Even Regime:} INR~0.50/page becomes marginally viable (\textbf{+INR~0.02/side}, $\approx 4\%$ gross margin) \emph{only} when combining \textbf{duplex} sheets (halving paper to INR~0.19/side), refilled toner (INR~0.08/side at 5\% K), and high monthly volume (40,000+ sides/month).
+    \item \textbf{Dense Scanned Notes Flip Duplex into Loss:} When students print dark scanned slides or dense lecture notes (15\% K coverage) at INR~0.50/side, refilled toner triples to INR~0.25/side, pushing true cost to \textbf{INR~0.65/side} (\textbf{$-$INR~0.15/side loss}).
+    \item \textbf{Cash-Flow Illusion vs.\ Economic Profit:} Shops quoting INR~0.50/page survive not from unit profitability, but from \emph{cash-flow illusion} (omitting printer depreciation, drum/fuser wear, and owner labor from daily registers, leaving an apparent +INR~0.29/side cash surplus over paper+power) and \emph{cross-subsidization} from INR~5--10/page colour prints, spiral binding, lamination, and INR~1--2/page small-job pricing.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Modeled Unit-Economics Audit of INR~0.50/Page Pricing (INR/Side)}
+\label{tab:half_rupee}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Operating Regime (100p unless noted)} & \textbf{Paper} & \textbf{Toner+Wear} & \textbf{True Base} & \textbf{P\&L @ 0.50} \\ \midrule
+OEM Mono Simplex (10p, 5\% K) & 0.46 & 0.55 & 1.39 & $-$0.89 \\
+OEM Mono Duplex (100p, 5\% K) & 0.23 & 0.55 & 1.12 & $-$0.62 \\
+Refilled Simplex (70\,GSM, 40k/mo) & 0.39 & 0.12 & 0.68 & $-$0.18 \\
+Refilled Duplex (70\,GSM, 5\% K, 40k/mo) & 0.19 & 0.12 & 0.48 & \textbf{+0.02} \\
+Refilled Duplex Dense (15\% K, 40k/mo) & 0.19 & 0.29 & 0.65 & $-$0.15 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
 \subsection{Business Impact and Qualitative Comparison}
 Under an assumed illustrative campus print-desk workload of 400 jobs/month (3,000 pages: 60\% text, 25\% reports, 10\% slides, 5\% posters---not a live longitudinal shop audit), replacing flat-rate billing with coverage-aware quoting is estimated to recover INR~2,100--INR~3,400/month in margin leakage on dense colour/laser jobs while saving customers 15--30\% on sparse text via automatic Draft/Duplex recommendations. Table~\ref{tab:qual} contrasts our system against existing alternatives.
