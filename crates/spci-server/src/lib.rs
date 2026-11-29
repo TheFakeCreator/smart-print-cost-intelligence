@@ -92,6 +92,9 @@ pub fn seed_defaults_if_empty(store: &SqliteStore) {
             handling_cost_per_job: 0.50,
             setup_cost_per_job: 0.0,
             paper_cost_per_sheet: 0.45,
+            paper_gsm: 75,
+            paper_packet_price: 225.0,
+            sheets_per_packet: 500,
             paper_wastage_ratio: 0.02,
             pricing_policy: PricingPolicy::Margin,
             margin_or_markup: 0.25,
@@ -249,6 +252,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/shop", get(get_shop).put(save_shop))
         .route("/api/location", put(save_location))
         .route("/api/tariffs", get(list_tariff_presets))
+        .route("/api/printer-presets", get(list_printer_presets))
         .route("/api/calibrate", post(calibrate_printer))
         .route("/api/calibrate/rollback", post(rollback_calibration))
         .route("/api/window/{cmd}", post(handle_window_cmd))
@@ -646,6 +650,10 @@ async fn save_location(
 
 async fn list_tariff_presets() -> impl IntoResponse {
     Json(spci_core::default_tariff_presets())
+}
+
+async fn list_printer_presets() -> impl IntoResponse {
+    Json(spci_core::default_printer_presets())
 }
 
 async fn calibrate_printer(

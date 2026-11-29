@@ -861,7 +861,17 @@
         </label>
         <label>Margin / Markup (e.g. 0.25)<input id="s-margin" type="number" step="0.01"></label>
         <label>Tax Rate (e.g. 0.18)<input id="s-tax" type="number" step="0.01"></label>
-        <label>Paper Cost / Sheet<input id="s-paper" type="number" step="0.05"></label>
+        <label>Paper GSM
+          <select id="s-gsm" onchange="syncPaperPacketDefaults()">
+            <option value="70">70 GSM (Bulk / Economy)</option>
+            <option value="75">75 GSM (Standard Copier)</option>
+            <option value="80">80 GSM (Premium / Thesis)</option>
+            <option value="100">100 GSM (Bond / Cover)</option>
+          </select>
+        </label>
+        <label>Packet / Ream Price<input id="s-pkt-price" type="number" step="5" oninput="recalcSheetCost()"></label>
+        <label>Sheets per Packet<input id="s-pkt-sheets" type="number" step="50" min="1" oninput="recalcSheetCost()"></label>
+        <label>Paper Cost / Sheet (Auto)<input id="s-paper" type="number" step="0.01"></label>
         <label>Paper Wastage Ratio<input id="s-wastage" type="number" step="0.01"></label>
         <label>Monthly Shop Overhead<input id="s-overhead" type="number" step="100"></label>
         <label>Expected Monthly Jobs<input id="s-jobs" type="number" step="10"></label>
@@ -897,6 +907,12 @@
 
     <div id="tab-printers" class="tab-panel">
       <div class="form-grid">
+        <label style="grid-column:span 2;">Load Printer / Photocopier Preset
+          <div style="display:flex;gap:6px;">
+            <select id="p-preset" style="flex:1;"></select>
+            <button type="button" class="btn btn-ghost" onclick="addPrinterFromPreset()">+ Add Preset</button>
+          </div>
+        </label>
         <label>Select Printer Profile<select id="p-select" onchange="loadPrinterEditor(this.value)"></select></label>
         <label>Mapped Windows Queue<select id="p-win-queue"></select></label>
         <label>Purchase Price<input id="p-price" type="number" step="500"></label>
@@ -1320,22 +1336,27 @@
 
     async function openSettings() {
       try {
-        const [shopRes, prRes, winRes, tarRes] = await Promise.all([
+        const [shopRes, prRes, winRes, tarRes, presetRes] = await Promise.all([
           fetch('/api/shop').then(r => r.json()),
           fetch('/api/printers').then(r => r.json()),
           fetch('/api/windows-printers').then(r => r.json()).catch(() => []),
-          fetch('/api/tariffs').then(r => r.json())
+          fetch('/api/tariffs').then(r => r.json()),
+          fetch('/api/printer-presets').then(r => r.json()).catch(() => [])
         ]);
         currentShop = shopRes.shop;
         currentLoc = shopRes.location;
         configuredPrinters = prRes;
         winQueues = winRes;
         tariffPresets = tarRes;
+        window.printerPresets = presetRes;
 
         if (currentShop) {
           document.getElementById('s-policy').value = currentShop.pricing_policy;
           document.getElementById('s-margin').value = currentShop.margin_or_markup;
           document.getElementById('s-tax').value = currentShop.tax_rate;
+          document.getElementById('s-gsm').value = String(currentShop.paper_gsm ?? 75);
+          document.getElementById('s-pkt-price').value = currentShop.paper_packet_price ?? 225;
+          document.getElementById('s-pkt-sheets').value = currentShop.sheets_per_packet ?? 500;
           document.getElementById('s-paper').value = currentShop.paper_cost_per_sheet;
           document.getElementById('s-wastage').value = currentShop.paper_wastage_ratio;
           document.getElementById('s-overhead').value = currentShop.monthly_shop_overhead;
@@ -1354,6 +1375,8 @@
           document.getElementById('t-rate').value = currentLoc.tariff_per_kwh.value;
         }
 
+        document.getElementById('p-preset').innerHTML = '<option value="">-- Choose Real Printer / Copier --</option>' +
+          (window.printerPresets || []).map(p => `<option value="${p.id}">[${escapeHtml(p.category)}] ${escapeHtml(p.label)}</option>`).join('');
         const pOpts = configuredPrinters.map(p => `<option value="${p.id}">${escapeHtml(p.model)}</option>`).join('');
         document.getElementById('p-select').innerHTML = pOpts;
         document.getElementById('cal-printer').innerHTML = pOpts;
@@ -1434,6 +1457,9 @@
       currentShop.pricing_policy = document.getElementById('s-policy').value;
       currentShop.margin_or_markup = parseFloat(document.getElementById('s-margin').value);
       currentShop.tax_rate = parseFloat(document.getElementById('s-tax').value);
+      currentShop.paper_gsm = parseInt(document.getElementById('s-gsm').value, 10) || 75;
+      currentShop.paper_packet_price = parseFloat(document.getElementById('s-pkt-price').value) || 0;
+      currentShop.sheets_per_packet = parseInt(document.getElementById('s-pkt-sheets').value, 10) || 500;
       currentShop.paper_cost_per_sheet = parseFloat(document.getElementById('s-paper').value);
       currentShop.paper_wastage_ratio = parseFloat(document.getElementById('s-wastage').value);
       currentShop.monthly_shop_overhead = parseFloat(document.getElementById('s-overhead').value);
@@ -1445,6 +1471,40 @@
       await fetch('/api/shop', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(currentShop) });
       if (selectedJobId) await selectJob(selectedJobId);
       showToast('Shop & formula settings saved');
+    }
+
+    function syncPaperPacketDefaults() {
+      const gsm = parseInt(document.getElementById('s-gsm').value, 10);
+      const defaults = { 70: 190, 75: 225, 80: 260, 100: 360 };
+      if (defaults[gsm]) {
+        document.getElementById('s-pkt-price').value = defaults[gsm];
+        document.getElementById('s-pkt-sheets').value = 500;
+        recalcSheetCost();
+      }
+    }
+
+    function recalcSheetCost() {
+      const price = parseFloat(document.getElementById('s-pkt-price').value);
+      const sheets = parseInt(document.getElementById('s-pkt-sheets').value, 10);
+      if (price > 0 && sheets > 0) {
+        document.getElementById('s-paper').value = (price / sheets).toFixed(3);
+      }
+    }
+
+    async function addPrinterFromPreset() {
+      const presetId = document.getElementById('p-preset').value;
+      const preset = (window.printerPresets || []).find(x => x.id === presetId);
+      if (!preset) { showToast('Choose a printer/copier preset first', 'error'); return; }
+      const profile = JSON.parse(JSON.stringify(preset.profile));
+      await fetch('/api/printers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile) });
+      configuredPrinters = await fetch('/api/printers').then(r => r.json());
+      const pOpts = configuredPrinters.map(p => `<option value="${p.id}">${escapeHtml(p.model)}</option>`).join('');
+      document.getElementById('p-select').innerHTML = pOpts;
+      document.getElementById('cal-printer').innerHTML = pOpts;
+      document.getElementById('p-select').value = profile.id;
+      loadPrinterEditor(profile.id);
+      if (selectedJobId) await selectJob(selectedJobId);
+      showToast('Added preset: ' + profile.model);
     }
 
     async function runCalibration() {

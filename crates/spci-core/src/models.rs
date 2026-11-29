@@ -175,6 +175,18 @@ fn default_volume_discount_decay() -> f64 {
     0.008
 }
 
+fn default_paper_gsm() -> u32 {
+    75
+}
+
+fn default_paper_packet_price() -> f64 {
+    225.0
+}
+
+fn default_sheets_per_packet() -> u32 {
+    500
+}
+
 fn default_volume_discount_factor() -> f64 {
     1.0
 }
@@ -189,6 +201,12 @@ pub struct ShopProfile {
     pub handling_cost_per_job: f64,
     pub setup_cost_per_job: f64,
     pub paper_cost_per_sheet: f64,
+    #[serde(default = "default_paper_gsm")]
+    pub paper_gsm: u32,
+    #[serde(default = "default_paper_packet_price")]
+    pub paper_packet_price: f64,
+    #[serde(default = "default_sheets_per_packet")]
+    pub sheets_per_packet: u32,
     pub paper_wastage_ratio: f64,
     pub pricing_policy: PricingPolicy,
     /// Margin m in [0, 1) or Markup mu >= 0 depending on pricing_policy

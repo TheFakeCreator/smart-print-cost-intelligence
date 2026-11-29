@@ -114,8 +114,13 @@ pub fn calculate_quote(
         conf_count += 1;
     }
 
+    let effective_sheet_cost = if shop.paper_packet_price > 0.0 && shop.sheets_per_packet > 0 {
+        shop.paper_packet_price / shop.sheets_per_packet as f64
+    } else {
+        shop.paper_cost_per_sheet
+    };
     let var_paper =
-        (physical_sheets as f64) * (1.0 + shop.paper_wastage_ratio) * shop.paper_cost_per_sheet;
+        (physical_sheets as f64) * (1.0 + shop.paper_wastage_ratio) * effective_sheet_cost;
 
     // Electricity
     let ppm = printer.rated_ppm.max(1.0);
@@ -278,6 +283,9 @@ mod tests {
             handling_cost_per_job: 0.50,
             setup_cost_per_job: 0.0,
             paper_cost_per_sheet: 0.45,
+            paper_gsm: 75,
+            paper_packet_price: 225.0,
+            sheets_per_packet: 500,
             paper_wastage_ratio: 0.02,
             pricing_policy: policy,
             margin_or_markup: 0.25,
@@ -491,5 +499,27 @@ mod tests {
                 pp1
             );
         }
+    }
+
+    #[test]
+    fn paper_packet_price_and_presets_work() {
+        let mut shop = sample_shop(PricingPolicy::Margin);
+        shop.paper_gsm = 80;
+        shop.paper_packet_price = 250.0;
+        shop.sheets_per_packet = 500;
+        shop.paper_wastage_ratio = 0.0;
+        let (ticket, analysis) = make_mono_job(2, 0.05);
+        let q = calculate_quote(
+            &ticket,
+            &analysis,
+            &sample_printer(false),
+            &shop,
+            &sample_location(),
+            false,
+        )
+        .unwrap();
+        // 2 sheets * (250 / 500) = 1.00
+        assert!((q.var_paper - 1.0).abs() < 1e-6);
+        assert!(crate::presets::default_printer_presets().len() >= 6);
     }
 }
