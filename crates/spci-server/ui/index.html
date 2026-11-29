@@ -702,7 +702,13 @@
         IPP :6310
       </div>
     </div>
-    <div class="titlebar-actions">
+    <div class="titlebar-actions" style="display:flex;align-items:center;gap:6px;">
+      <button id="update-btn" class="btn btn-primary" style="display:none;padding:5px 10px;font-size:11px;background:rgba(16,185,129,0.18);border:1px solid rgba(16,185,129,0.5);color:var(--green);" onclick="installAvailableUpdate()" title="New release available on GitHub">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span id="update-btn-label">Update</span>
+      </button>
       <button class="btn btn-ghost" style="padding:5px 11px;font-size:11px;" onclick="openSettings()" title="Settings (Ctrl+,)">
         <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
@@ -1573,7 +1579,74 @@
       await selectJob(ev.data);
     });
 
+    let availableUpdate = null;
+
+    function isNewerSemver(latest, current) {
+      const a = String(latest || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+      const b = String(current || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+      for (let i = 0; i < 3; i++) {
+        if ((a[i] || 0) > (b[i] || 0)) return true;
+        if ((a[i] || 0) < (b[i] || 0)) return false;
+      }
+      return false;
+    }
+
+    async function checkForUpdates() {
+      try {
+        const ver = await fetch('/api/version').then(r => r.json());
+        const rel = await fetch(`https://api.github.com/repos/${ver.repo}/releases/latest`, {
+          headers: { 'Accept': 'application/vnd.github+json' }
+        }).then(r => r.ok ? r.json() : null);
+        if (!rel || !rel.tag_name || !isNewerSemver(rel.tag_name, ver.current_version)) return;
+
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        let asset = null;
+        if (ver.os === 'windows') {
+          asset = assets.find(a => a.name.endsWith('.exe')) || assets.find(a => a.name.includes('windows') && a.name.endsWith('.zip'));
+        } else if (ver.os === 'macos') {
+          asset = assets.find(a => a.name.endsWith('.dmg') && (ver.arch === 'aarch64' ? a.name.includes('arm64') : a.name.includes('x64')))
+            || assets.find(a => a.name.endsWith('.dmg'));
+        } else {
+          asset = assets.find(a => a.name.endsWith('.deb')) || assets.find(a => a.name.endsWith('.tar.gz'));
+        }
+
+        availableUpdate = {
+          tag: rel.tag_name,
+          url: asset ? asset.browser_download_url : rel.html_url
+        };
+        const btn = document.getElementById('update-btn');
+        const lbl = document.getElementById('update-btn-label');
+        if (btn && lbl) {
+          lbl.textContent = `Update ${rel.tag_name}`;
+          btn.style.display = 'inline-flex';
+        }
+        showToast(`New version ${rel.tag_name} available! Click "Update ${rel.tag_name}" in the top bar.`);
+      } catch (_) {
+        // Offline / rate-limited: fail silently so local-first workflow is never disrupted
+      }
+    }
+
+    async function installAvailableUpdate() {
+      if (!availableUpdate) return;
+      const btn = document.getElementById('update-btn');
+      if (btn) btn.disabled = true;
+      showToast(`Downloading ${availableUpdate.tag} installer...`);
+      try {
+        const res = await fetch('/api/update/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ download_url: availableUpdate.url })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        showToast(`Installer launched for ${availableUpdate.tag}`);
+      } catch (err) {
+        showToast('Update failed: ' + err, 'error');
+        if (btn) btn.disabled = false;
+      }
+    }
+
     loadJobs();
+    setTimeout(checkForUpdates, 1500);
   </script>
 </body>
 </html>

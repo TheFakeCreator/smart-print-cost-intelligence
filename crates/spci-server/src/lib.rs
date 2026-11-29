@@ -253,6 +253,8 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/location", put(save_location))
         .route("/api/tariffs", get(list_tariff_presets))
         .route("/api/printer-presets", get(list_printer_presets))
+        .route("/api/version", get(get_version))
+        .route("/api/update/install", post(install_update))
         .route("/api/calibrate", post(calibrate_printer))
         .route("/api/calibrate/rollback", post(rollback_calibration))
         .route("/api/window/{cmd}", post(handle_window_cmd))
@@ -277,7 +279,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com;",
         ),
     );
     res
@@ -654,6 +656,74 @@ async fn list_tariff_presets() -> impl IntoResponse {
 
 async fn list_printer_presets() -> impl IntoResponse {
     Json(spci_core::default_printer_presets())
+}
+
+#[derive(Debug, Serialize)]
+struct VersionInfo {
+    current_version: &'static str,
+    repo: &'static str,
+    os: &'static str,
+    arch: &'static str,
+}
+
+async fn get_version() -> impl IntoResponse {
+    Json(VersionInfo {
+        current_version: env!("CARGO_PKG_VERSION"),
+        repo: "TheFakeCreator/smart-print-cost-intelligence",
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateInstallRequest {
+    download_url: String,
+}
+
+async fn install_update(Json(req): Json<UpdateInstallRequest>) -> impl IntoResponse {
+    const ALLOWED_PREFIX: &str =
+        "https://github.com/TheFakeCreator/smart-print-cost-intelligence/releases/";
+    if !req.download_url.starts_with(ALLOWED_PREFIX) {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Invalid update URL: must originate from official repository releases",
+        )
+            .into_response();
+    }
+
+    let url = req.download_url;
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            if url.ends_with(".exe") {
+                let ps_script = format!(
+                    "$ProgressPreference='SilentlyContinue'; $out=Join-Path $env:TEMP 'SmartPrintSetup.exe'; Invoke-WebRequest -Uri '{}' -OutFile $out -UseBasicParsing; Start-Process -FilePath $out",
+                    url.replace('\'', "''")
+                );
+                let _ = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_script])
+                    .spawn();
+            } else {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .spawn();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+        }
+    });
+
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({ "status": "downloading_and_launching" })),
+    )
+        .into_response()
 }
 
 async fn calibrate_printer(
