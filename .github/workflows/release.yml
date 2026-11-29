@@ -1,7 +1,8 @@
-name: Release & Cross-Platform Build
+name: Release & Cross-Platform Installers
 
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:
@@ -17,16 +18,16 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: SmartPrintCostIntelligence-windows-x64.zip
+            name: windows-x64
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: SmartPrintCostIntelligence-macos-arm64.tar.gz
+            name: macos-arm64
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact: SmartPrintCostIntelligence-macos-x64.tar.gz
+            name: macos-x64
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            artifact: SmartPrintCostIntelligence-linux-x64.tar.gz
+            name: linux-x64
 
     runs-on: ${{ matrix.os }}
 
@@ -37,7 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev dpkg
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -45,36 +46,120 @@ jobs:
 
       - name: Run tests (host)
         if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin'
-        run: cargo test --locked
+        run: cargo test
 
       - name: Build release binaries
-        run: cargo build --release --locked --target ${{ matrix.target }} -p spci-desktop -p spci-cli
+        run: cargo build --release --target ${{ matrix.target }} -p spci-desktop -p spci-cli
 
-      - name: Package Windows bundle
+      - name: Package Windows Installer (.exe) & Portable ZIP
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/bundle | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/spci-desktop.exe dist/bundle/SmartPrintCostIntelligence.exe
-          Copy-Item target/${{ matrix.target }}/release/spci-cli.exe dist/bundle/spci.exe
-          Copy-Item scripts/register_ipp_printer.ps1 dist/bundle/
-          Copy-Item scripts/enable_auto_popup.ps1 dist/bundle/
-          Copy-Item installer/SmartPrintSetup.ps1 dist/bundle/
-          Copy-Item installer/Setup.bat dist/bundle/
-          Compress-Archive -Path dist/bundle/* -DestinationPath ${{ matrix.artifact }}
+          New-Item -ItemType Directory -Force dist/SmartPrintCostIntelligence-win64 | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/spci-desktop.exe dist/SmartPrintCostIntelligence-win64/SmartPrintCostIntelligence.exe
+          Copy-Item target/${{ matrix.target }}/release/spci-cli.exe dist/SmartPrintCostIntelligence-win64/spci.exe
+          Copy-Item scripts/register_ipp_printer.ps1 dist/SmartPrintCostIntelligence-win64/
+          Copy-Item scripts/enable_auto_popup.ps1 dist/SmartPrintCostIntelligence-win64/
+          Copy-Item installer/SmartPrintSetup.ps1 dist/SmartPrintCostIntelligence-win64/
+          Copy-Item installer/Setup.bat dist/SmartPrintCostIntelligence-win64/
+          Copy-Item assets/icon-1024.ico dist/SmartPrintCostIntelligence-win64/
+          Copy-Item assets/tray-icon.ico dist/SmartPrintCostIntelligence-win64/
+          Copy-Item assets/installer-sidebar.png dist/SmartPrintCostIntelligence-win64/
+          Compress-Archive -Path dist/SmartPrintCostIntelligence-win64/* -DestinationPath SmartPrintCostIntelligence-windows-x64.zip -Force
 
-      - name: Package Unix bundle
-        if: runner.os != 'Windows'
+          Add-Type -AssemblyName System.Drawing
+          $bmpImg = [System.Drawing.Image]::FromFile((Resolve-Path "assets/installer-sidebar.png"))
+          $resized = New-Object System.Drawing.Bitmap(164, 314)
+          $g = [System.Drawing.Graphics]::FromImage($resized)
+          $g.DrawImage($bmpImg, 0, 0, 164, 314)
+          $g.Dispose(); $bmpImg.Dispose()
+          $resized.Save("dist/installer-sidebar.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
+          $resized.Dispose()
+
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc).Source }
+          & $iscc installer/SmartPrint.iss
+          Move-Item -Force dist/SmartPrintSetup.exe SmartPrintSetup-windows-x64.exe
+
+      - name: Package macOS .dmg Installer
+        if: runner.os == 'macOS'
         run: |
-          mkdir -p dist/bundle
-          cp target/${{ matrix.target }}/release/spci-desktop dist/bundle/smart-print-cost-intelligence
-          cp target/${{ matrix.target }}/release/spci-cli dist/bundle/spci
-          tar -czf ${{ matrix.artifact }} -C dist/bundle .
+          APP="dist/SmartPrintCostIntelligence.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/${{ matrix.target }}/release/spci-desktop "$APP/Contents/MacOS/SmartPrintCostIntelligence"
+          cp target/${{ matrix.target }}/release/spci-cli "$APP/Contents/MacOS/spci"
+
+          mkdir -p icon.iconset
+          sips -z 16 16     assets/icon-1024.png --out icon.iconset/icon_16x16.png
+          sips -z 32 32     assets/icon-1024.png --out icon.iconset/icon_16x16@2x.png
+          sips -z 32 32     assets/icon-1024.png --out icon.iconset/icon_32x32.png
+          sips -z 64 64     assets/icon-1024.png --out icon.iconset/icon_32x32@2x.png
+          sips -z 128 128   assets/icon-1024.png --out icon.iconset/icon_128x128.png
+          sips -z 256 256   assets/icon-1024.png --out icon.iconset/icon_128x128@2x.png
+          sips -z 256 256   assets/icon-1024.png --out icon.iconset/icon_256x256.png
+          sips -z 512 512   assets/icon-1024.png --out icon.iconset/icon_256x256@2x.png
+          sips -z 512 512   assets/icon-1024.png --out icon.iconset/icon_512x512.png
+          cp assets/icon-1024.png icon.iconset/icon_512x512@2x.png
+          iconutil -c icns icon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+
+          cat > "$APP/Contents/Info.plist" << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Smart Print Cost Intelligence</string>
+            <key>CFBundleIdentifier</key><string>org.smartprint.costintelligence</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>CFBundleExecutable</key><string>SmartPrintCostIntelligence</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+
+          ln -s /Applications dist/Applications
+          hdiutil create -volname "Smart Print Cost Intelligence" -srcfolder dist -ov -format UDZO "SmartPrintCostIntelligence-${{ matrix.name }}.dmg"
+
+      - name: Package Linux .deb Installer & .tar.gz
+        if: runner.os == 'Linux'
+        run: |
+          PKG="dist/deb"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/local/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
+          cp target/${{ matrix.target }}/release/spci-desktop "$PKG/usr/local/bin/smart-print-cost-intelligence"
+          cp target/${{ matrix.target }}/release/spci-cli "$PKG/usr/local/bin/spci"
+          chmod 755 "$PKG/usr/local/bin/smart-print-cost-intelligence" "$PKG/usr/local/bin/spci"
+          cp assets/icon-1024.png "$PKG/usr/share/icons/hicolor/512x512/apps/smart-print-cost-intelligence.png"
+
+          cat > "$PKG/DEBIAN/control" << 'EOF'
+          Package: smart-print-cost-intelligence
+          Version: 0.1.0
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Smart Print Contributors
+          Description: Local-first print job interceptor and CMYK cost quotation desktop app.
+          EOF
+
+          cat > "$PKG/usr/share/applications/smart-print-cost-intelligence.desktop" << 'EOF'
+          [Desktop Entry]
+          Name=Smart Print Cost Intelligence
+          Exec=/usr/local/bin/smart-print-cost-intelligence
+          Icon=smart-print-cost-intelligence
+          Type=Application
+          Categories=Utility;Office;
+          EOF
+
+          dpkg-deb --build "$PKG" "SmartPrintCostIntelligence-linux-x64.deb"
+          tar -czf "SmartPrintCostIntelligence-linux-x64.tar.gz" -C "$PKG/usr/local/bin" smart-print-cost-intelligence spci
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: ${{ matrix.name }}
+          path: |
+            SmartPrintSetup-windows-x64.exe
+            SmartPrintCostIntelligence-windows-x64.zip
+            SmartPrintCostIntelligence-*.dmg
+            SmartPrintCostIntelligence-*.deb
+            SmartPrintCostIntelligence-*.tar.gz
 
   publish:
     needs: build
@@ -83,6 +168,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
