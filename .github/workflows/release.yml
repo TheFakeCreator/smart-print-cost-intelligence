@@ -1,0 +1,93 @@
+name: Release & Cross-Platform Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: SmartPrintCostIntelligence-windows-x64.zip
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: SmartPrintCostIntelligence-macos-arm64.tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: SmartPrintCostIntelligence-macos-x64.tar.gz
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact: SmartPrintCostIntelligence-linux-x64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Run tests (host)
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin'
+        run: cargo test --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p spci-desktop -p spci-cli
+
+      - name: Package Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/bundle | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/spci-desktop.exe dist/bundle/SmartPrintCostIntelligence.exe
+          Copy-Item target/${{ matrix.target }}/release/spci-cli.exe dist/bundle/spci.exe
+          Copy-Item scripts/register_ipp_printer.ps1 dist/bundle/
+          Copy-Item scripts/enable_auto_popup.ps1 dist/bundle/
+          Copy-Item installer/SmartPrintSetup.ps1 dist/bundle/
+          Copy-Item installer/Setup.bat dist/bundle/
+          Compress-Archive -Path dist/bundle/* -DestinationPath ${{ matrix.artifact }}
+
+      - name: Package Unix bundle
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist/bundle
+          cp target/${{ matrix.target }}/release/spci-desktop dist/bundle/smart-print-cost-intelligence
+          cp target/${{ matrix.target }}/release/spci-cli dist/bundle/spci
+          tar -czf ${{ matrix.artifact }} -C dist/bundle .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-github-release@v2
+        with:
+          files: artifacts/*
+          body_path: RELEASE_NOTES.md

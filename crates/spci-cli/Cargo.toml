@@ -1,0 +1,18 @@
+[package]
+name = "spci-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spci-core = { path = "../spci-core" }
+spci-ipp = { path = "../spci-ipp" }
+spci-server = { path = "../spci-server" }
+spci-win = { path = "../spci-win" }
+clap = { version = "4.5", features = ["derive"] }
+chrono.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "spci-ipp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spci-core = { path = "../spci-core" }
+axum = "0.8"
+bytes = "1.9"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

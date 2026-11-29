@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Print Cost Intelligence</title>
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --surface: #12141a;
+      --surface-2: #191c24;
+      --surface-3: #222631;
+      --border: rgba(246, 247, 249, 0.08);
+      --border-strong: rgba(246, 247, 249, 0.16);
+      --text: #f6f7f9;
+      --muted: #a1a8b8;
+      --dim: #6e7687;
+      --brand: #00b4d8;
+      --accent: #f6f7f9;
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.11);
+      --amber: #f59e0b;
+      --red: #e11d74;
+      --cyan: #00b4d8;
+      --magenta: #e11d74;
+      --yellow: #f59e0b;
+      --black-ink: #d4d8e0;
+      --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: "Segoe UI Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { pointer-events: auto; }
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(920px 420px at 50% -130px, rgba(0, 180, 216, 0.14), transparent 70%), var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+      50% { transform: scale(1.12); box-shadow: 0 0 0 5px rgba(52, 211, 153, 0); }
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes backdropIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes tabIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .icon {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .icon-sm { width: 12px; height: 12px; }
+    .icon-lg { width: 22px; height: 22px; }
+    .spin { animation: spin 0.8s linear infinite; }
+
+    /* Custom Frameless Titlebar (Raycast / Vercel / Prism style) */
+    .titlebar {
+      height: 44px;
+      background: rgba(17, 17, 20, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .titlebar-drag {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-left: 14px;
+      app-region: drag;
+      -webkit-app-region: drag;
+    }
+    .titlebar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-right: 8px;
+      app-region: no-drag;
+      -webkit-app-region: no-drag;
+    }
+    .titlebar button, .titlebar button *, .win-controls, .win-btn {
+      app-region: no-drag;
+      -webkit-app-region: no-drag;
+    }
+    .win-btn svg { pointer-events: none; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+    .prism-logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: #0b0c10;
+      border: 1px solid rgba(246, 247, 249, 0.16);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 14px rgba(0, 180, 216, 0.22);
+    }
+    .crumb { color: var(--dim); font-size: 12px; font-weight: 400; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-family: var(--mono);
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--emerald-bg);
+      color: var(--emerald);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+    }
+    .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      animation: pulseDot 2.4s ease-in-out infinite;
+    }
+    .win-controls {
+      display: flex;
+      align-items: center;
+      height: 100%;
+    }
+    .win-btn {
+      width: 44px;
+      height: 100%;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .win-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+    .win-btn:active { background: rgba(255, 255, 255, 0.13); }
+    .win-btn.close:hover { background: #e11d48; color: #fff; }
+    .win-btn.close:active { background: #be123c; }
+
+    /* Main 3-Pane Workspace */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 276px 1fr 448px;
+      overflow: hidden;
+    }
+    .pane {
+      padding: 16px;
+      overflow-y: auto;
+      border-right: 1px solid var(--border);
+    }
+    .pane:last-child { border-right: none; }
+    .pane::-webkit-scrollbar, dialog::-webkit-scrollbar { width: 6px; }
+    .pane::-webkit-scrollbar-thumb, dialog::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+    }
+    .pane::-webkit-scrollbar-thumb:hover, dialog::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .pane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      gap: 6px;
+    }
+    .queue-tools {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .queue-search {
+      width: 100%;
+      padding: 6px 9px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 12px;
+      font-family: var(--sans);
+      transition: border-color 0.14s, box-shadow 0.14s;
+    }
+    .queue-search:focus {
+      outline: none;
+      border-color: var(--border-strong);
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+    }
+    .filter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .filter-pills { display: flex; gap: 4px; }
+    .filter-pill {
+      background: transparent;
+      color: var(--dim);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .filter-pill:hover { color: var(--text); border-color: var(--border-strong); }
+    .filter-pill.active { background: #fff; color: #09090b; border-color: #fff; font-weight: 600; }
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.12s ease;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); border-color: var(--border-strong); }
+    .icon-btn.danger:hover { background: rgba(248, 113, 113, 0.16); color: var(--red); border-color: rgba(248, 113, 113, 0.3); }
+    .pane.drag-over {
+      background: rgba(52, 211, 153, 0.05);
+      box-shadow: inset 0 0 0 2px rgba(52, 211, 153, 0.45);
+    }
+    .job-del {
+      opacity: 0;
+      background: transparent;
+      border: none;
+      color: var(--dim);
+      cursor: pointer;
+      padding: 2px;
+      border-radius: 4px;
+      display: inline-flex;
+      transition: opacity 0.12s, color 0.12s, background 0.12s;
+    }
+    .job-card:hover .job-del { opacity: 1; }
+    .job-del:hover { color: var(--red); background: rgba(248, 113, 113, 0.14); }
+    .preview-box { cursor: zoom-in; }
+    dialog.lightbox {
+      width: auto;
+      max-width: 90vw;
+      max-height: 92vh;
+      padding: 12px;
+      background: var(--bg);
+    }
+    dialog.lightbox img {
+      max-width: 84vw;
+      max-height: 82vh;
+      border-radius: 6px;
+      display: block;
+      background: #fff;
+    }
+    .pane-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--dim);
+    }
+    .count-badge {
+      font-size: 10px;
+      font-family: var(--mono);
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* Queue Cards */
+    .job-card {
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      background: var(--surface);
+      animation: fadeUp 0.22s ease backwards;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+    }
+    .job-card:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-2);
+      transform: translateY(-1px);
+    }
+    .job-card:active { transform: scale(0.99); }
+    .job-card.active {
+      border-color: rgba(255, 255, 255, 0.35);
+      background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+    }
+    .job-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .job-meta {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+    }
+    .state-tag {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .state-tag.Quoted { color: var(--cyan); border-color: rgba(34, 211, 238, 0.28); background: rgba(34, 211, 238, 0.08); }
+    .state-tag.Completed { color: var(--emerald); border-color: rgba(52, 211, 153, 0.3); background: var(--emerald-bg); }
+    .state-tag.Failed { color: var(--red); border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.08); }
+    .state-tag.Cancelled { color: var(--dim); }
+
+    /* Preview & Coverage */
+    .previews {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .preview-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px;
+      text-align: center;
+      overflow: hidden;
+      animation: fadeUp 0.24s ease backwards;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .preview-box:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .preview-box img {
+      width: 100%;
+      border-radius: 5px;
+      background: #fff;
+      display: block;
+      transition: transform 0.25s ease;
+    }
+    .preview-box:hover img { transform: scale(1.02); }
+    .preview-box span { display: block; margin-top: 7px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    .cov-row {
+      font-size: 12px;
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      animation: fadeUp 0.22s ease backwards;
+    }
+    .cmyk-pills { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+    .cmyk-item { display: inline-flex; align-items: center; gap: 4px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot.C, .dot.Cyan { background: var(--cyan); }
+    .dot.M, .dot.Magenta { background: var(--magenta); }
+    .dot.Y, .dot.Yellow { background: var(--yellow); }
+    .dot.K, .dot.Black { background: var(--black-ink); }
+
+    /* Overrides & Quote Cards */
+    .overrides {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      animation: fadeUp 0.2s ease backwards;
+    }
+    .overrides label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+    .overrides input[type="number"] {
+      width: 58px; padding: 4px 6px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 5px; font-family: var(--mono);
+      transition: border-color 0.14s, box-shadow 0.14s;
+    }
+    .overrides input[type="number"]:focus, .form-grid input:focus, .form-grid select:focus {
+      outline: none;
+      border-color: rgba(255, 255, 255, 0.45);
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+    }
+    .quote-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px;
+      margin-bottom: 10px;
+      animation: fadeUp 0.24s ease backwards;
+      transition: border-color 0.16s ease, transform 0.15s ease, box-shadow 0.16s ease;
+    }
+    .quote-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    }
+    .quote-card.best {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: linear-gradient(180deg, rgba(52, 211, 153, 0.07), var(--surface));
+    }
+    .quote-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+    .quote-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .best-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10px; padding: 2px 7px; border-radius: 4px;
+      background: var(--emerald-bg); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+    .price { font-size: 18px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text); }
+    .quote-card.best .price { color: var(--emerald); }
+    .sub { font-size: 11px; color: var(--muted); margin-bottom: 8px; font-family: var(--mono); line-height: 1.5; }
+    .channels { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+    .ch-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; padding: 2px 7px; border-radius: 5px; font-family: var(--mono);
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); color: var(--muted);
+    }
+    .warn {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; color: var(--amber); margin-bottom: 8px;
+      padding: 5px 8px; border-radius: 6px;
+      background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.22);
+    }
+    .actions { display: flex; gap: 8px; }
+
+    /* Collapsible Details (Uncluttered Breakdown & Coverage) */
+    details.collapsible {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.02);
+      overflow: hidden;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    details.collapsible[open] {
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.03);
+    }
+    details.collapsible > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 8px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+      transition: color 0.14s ease, background 0.14s ease;
+    }
+    details.collapsible > summary::-webkit-details-marker { display: none; }
+    details.collapsible > summary:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+    .summary-left { display: inline-flex; align-items: center; gap: 6px; }
+    .chevron { transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+    details.collapsible[open] > summary .chevron { transform: rotate(90deg); }
+    .collapsible-body {
+      padding: 10px;
+      border-top: 1px solid var(--border);
+      animation: tabIn 0.18s ease both;
+    }
+    .ledger-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 14px;
+      font-size: 11px;
+      font-family: var(--mono);
+      margin-bottom: 10px;
+    }
+    .ledger-row {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      padding-bottom: 4px;
+      border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+    }
+    .ledger-row strong { color: var(--text); font-weight: 600; }
+    .job-header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 12px;
+      animation: fadeUp 0.2s ease backwards;
+    }
+    .cov-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .mini-bar {
+      width: 42px;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .mini-bar > i { display: block; height: 100%; border-radius: 99px; }
+    .analyzing-card {
+      padding: 18px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      animation: fadeUp 0.2s ease backwards;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 12px; border-radius: 7px; font-size: 12px; font-weight: 500;
+      cursor: pointer; border: 1px solid transparent;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #fff; color: #09090b; flex: 1; font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: #e4e4e7; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.05); color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); border-color: var(--border-strong); }
+    .btn-danger { background: rgba(248, 113, 113, 0.12); color: var(--red); border-color: rgba(248, 113, 113, 0.25); }
+    .btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.2); }
+
+    .empty-state {
+      margin-top: 28px;
+      padding: 24px 16px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      text-align: center;
+      color: var(--dim);
+      font-size: 12px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      animation: fadeUp 0.25s ease backwards;
+    }
+    .empty-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+    }
+
+    /* Settings Modal */
+    dialog {
+      margin: auto; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 12px; padding: 20px;
+      width: 700px; max-width: 95vw; max-height: 88vh; overflow-y: auto;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+    }
+    dialog[open] { animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(5px);
+      animation: backdropIn 0.18s ease both;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: transparent; color: var(--muted); border: 1px solid var(--border);
+      padding: 6px 11px; border-radius: 7px; font-size: 12px; cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .tab-btn.active { background: #fff; color: #09090b; border-color: #fff; font-weight: 600; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: tabIn 0.18s ease both; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 14px; font-size: 12px; }
+    .form-grid label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); }
+    .form-grid input, .form-grid select {
+      padding: 7px 9px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 6px; font-family: var(--mono); font-size: 12px;
+      transition: border-color 0.14s, box-shadow 0.14s;
+    }
+
+    /* Toast Notifications */
+    .toast-stack {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 9999;
+      pointer-events: none;
+    }
+    .toast {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      background: var(--surface-3);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .toast.success { border-color: rgba(52, 211, 153, 0.45); color: var(--emerald); }
+    .toast.error { border-color: rgba(248, 113, 113, 0.45); color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="titlebar">
+    <div class="titlebar-drag">
+      <div class="brand">
+        <div class="prism-logo">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5C12 2.5 5.5 9.8 5.5 14.5C5.5 16.5 6.4 18.2 7.8 19.3L16.7 10.4C15.1 7.1 12 2.5 12 2.5Z" fill="#F6F7F9"/>
+            <path d="M18 12.6L9.7 20.9C10.4 21.3 11.2 21.5 12 21.5C15.6 21.5 18.5 18.4 18.5 14.5C18.5 13.8 18.3 13.2 18 12.6Z" fill="#00B4D8"/>
+            <path d="M8.4 20.1L17.4 11.1" stroke="#E11D74" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span>Smart Print</span>
+        <span class="crumb">/ Print Cost Intelligence</span>
+      </div>
+      <div class="pill">
+        <span class="pill-dot"></span>
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+        </svg>
+        IPP :6310
+      </div>
+    </div>
+    <div class="titlebar-actions">
+      <button class="btn btn-ghost" style="padding:5px 11px;font-size:11px;" onclick="openSettings()" title="Settings (Ctrl+,)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        Formula, Tariffs & Printers
+      </button>
+    </div>
+    <div class="win-controls">
+      <button class="win-btn" title="Minimize" onclick="sendWindowCmd('minimize')">
+        <svg width="10" height="1" viewBox="0 0 10 1"><rect width="10" height="1" fill="currentColor"/></svg>
+      </button>
+      <button class="win-btn" title="Maximize" onclick="sendWindowCmd('maximize')">
+        <svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor"/></svg>
+      </button>
+      <button class="win-btn close" title="Close" onclick="sendWindowCmd('close')">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="pane" id="queue-pane" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handlePdfDrop(event)">
+      <div class="pane-head">
+        <span class="pane-title">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+          </svg>
+          Print Queue
+          <span class="count-badge" id="jobs-count">0</span>
+        </span>
+        <div style="display:flex;gap:4px;">
+          <input id="pdf-file-input" type="file" accept=".pdf,application/pdf" multiple style="display:none" onchange="uploadSelectedPdfs(this.files);this.value='';" />
+          <button class="icon-btn" title="Add PDF directly" onclick="document.getElementById('pdf-file-input').click()">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            PDF
+          </button>
+          <button class="icon-btn danger" title="Clear finished jobs" onclick="clearQueue('finished')">Clear</button>
+        </div>
+      </div>
+      <div class="queue-tools">
+        <input id="queue-search" class="queue-search" type="search" placeholder="Search jobs... (Ctrl+K)" oninput="renderJobsList()" />
+        <div class="filter-row">
+          <div class="filter-pills">
+            <button class="filter-pill active" onclick="setJobFilter('all', this)">All</button>
+            <button class="filter-pill" onclick="setJobFilter('pending', this)">Pending</button>
+            <button class="filter-pill" onclick="setJobFilter('done', this)">Done</button>
+          </div>
+          <button class="icon-btn danger" style="padding:2px 6px;font-size:10px;" title="Clear entire queue" onclick="clearQueue('all')">Clear All</button>
+        </div>
+      </div>
+      <div id="jobs-list">
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+            </svg>
+          </div>
+          <span>Waiting for print jobs on Smart Print...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-head">
+        <span class="pane-title">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          Preview & Coverage
+        </span>
+      </div>
+      <div id="preview-pane">
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+          </div>
+          <span>Select a job to inspect pages and CMYK coverage.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-head">
+        <span class="pane-title">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>
+          </svg>
+          Printer & Quality Matrix
+        </span>
+        <button class="icon-btn" id="copy-quote-btn" style="display:none;" title="Copy quote summary" onclick="copyCurrentQuote()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Copy Quote
+        </button>
+      </div>
+      <div id="quote-pane">
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+          </div>
+          <span>Quotations and per-cartridge cost breakdowns will appear here.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="settings-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 style="font-size:15px;display:flex;align-items:center;gap:8px;">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        System & Formula Configuration
+      </h3>
+      <button class="btn btn-danger" onclick="document.getElementById('settings-modal').close()">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+        Esc · Close
+      </button>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('tab-shop', this)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
+        </svg>
+        Shop & Formula
+      </button>
+      <button class="tab-btn" onclick="switchTab('tab-tariff', this)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        Location & Electricity
+      </button>
+      <button class="tab-btn" onclick="switchTab('tab-printers', this)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
+        </svg>
+        Printers & Cartridges
+      </button>
+      <button class="tab-btn" onclick="switchTab('tab-cal', this)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+        </svg>
+        Calibration
+      </button>
+    </div>
+
+    <div id="tab-shop" class="tab-panel active">
+      <div class="form-grid">
+        <label>Pricing Policy
+          <select id="s-policy"><option value="Margin">Margin (B / (1 - m))</option><option value="Markup">Markup (B * (1 + u))</option></select>
+        </label>
+        <label>Margin / Markup (e.g. 0.25)<input id="s-margin" type="number" step="0.01"></label>
+        <label>Tax Rate (e.g. 0.18)<input id="s-tax" type="number" step="0.01"></label>
+        <label>Paper Cost / Sheet<input id="s-paper" type="number" step="0.05"></label>
+        <label>Paper Wastage Ratio<input id="s-wastage" type="number" step="0.01"></label>
+        <label>Monthly Shop Overhead<input id="s-overhead" type="number" step="100"></label>
+        <label>Expected Monthly Jobs<input id="s-jobs" type="number" step="10"></label>
+        <label>Handling + Setup / Job<input id="s-handling" type="number" step="0.5"></label>
+      </div>
+      <button class="btn btn-primary" style="width:100%;" onclick="saveShopSettings()">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+        </svg>
+        Save Shop & Formula Defaults
+      </button>
+    </div>
+
+    <div id="tab-tariff" class="tab-panel">
+      <div class="form-grid">
+        <label style="grid-column:span 2;">Load Regional Tariff Preset
+          <select id="t-preset" onchange="applyTariffPreset(this.value)"></select>
+        </label>
+        <label>Region / DISCOM<input id="t-region" type="text"></label>
+        <label>Currency<input id="t-currency" type="text"></label>
+        <label>Electricity Rate (/kWh)<input id="t-rate" type="number" step="0.05"></label>
+      </div>
+      <button class="btn btn-primary" style="width:100%;" onclick="saveLocation()">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+        </svg>
+        Save Location & Tariff
+      </button>
+    </div>
+
+    <div id="tab-printers" class="tab-panel">
+      <div class="form-grid">
+        <label>Select Printer Profile<select id="p-select" onchange="loadPrinterEditor(this.value)"></select></label>
+        <label>Mapped Windows Queue<select id="p-win-queue"></select></label>
+        <label>Purchase Price<input id="p-price" type="number" step="500"></label>
+        <label>Useful Life (Months)<input id="p-life" type="number" step="1"></label>
+        <label>Expected Monthly Pages<input id="p-pages" type="number" step="100"></label>
+        <label>Monthly Maint. Budget<input id="p-maint" type="number" step="50"></label>
+        <label style="grid-column:span 2;">Quality Multipliers (Draft · Normal · High)
+          <div style="display:flex;gap:6px;">
+            <input id="p-mdraft" type="number" step="0.05" style="width:33%">
+            <input id="p-mnorm" type="number" step="0.05" style="width:33%">
+            <input id="p-mhigh" type="number" step="0.05" style="width:33%">
+          </div>
+        </label>
+      </div>
+      <h4 style="font-size:11px;color:var(--dim);text-transform:uppercase;margin:8px 0;">Cartridges / Ink Tanks (Price · Capacity · ISO Yield)</h4>
+      <div id="p-cartridges"></div>
+      <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="savePrinterProfile()">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+        </svg>
+        Save Printer & Cartridge Prices
+      </button>
+    </div>
+
+    <div id="tab-cal" class="tab-panel">
+      <div class="form-grid">
+        <label>Printer<select id="cal-printer"></select></label>
+        <label>Channel
+          <select id="cal-channel"><option value="Black">Black</option><option value="Cyan">Cyan</option><option value="Magenta">Magenta</option><option value="Yellow">Yellow</option></select>
+        </label>
+        <label>Actual Consumed (ml/g)<input id="cal-actual" type="number" step="0.1" value="60"></label>
+        <label>Estimated Consumed (ml/g)<input id="cal-est" type="number" step="0.1" value="50"></label>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="runCalibration()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          Apply Calibration
+        </button>
+        <button class="btn btn-ghost" onclick="rollbackCalibration()">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+          </svg>
+          Rollback Last
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="preview-lightbox" class="lightbox" onclick="if(event.target===this)this.close()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span id="lightbox-title" style="font-size:12px;color:var(--muted);font-family:var(--mono);"></span>
+      <button class="icon-btn danger" onclick="document.getElementById('preview-lightbox').close()">Esc · Close</button>
+    </div>
+    <img id="lightbox-img" src="" alt="Preview" />
+  </dialog>
+
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script>
+    function sendWindowCmd(cmd) {
+      if (window.ipc && typeof window.ipc.postMessage === 'function') {
+        window.ipc.postMessage(cmd);
+        return;
+      }
+      fetch('/api/window/' + encodeURIComponent(cmd), { method: 'POST' }).catch(() => {});
+    }
+
+    function showToast(msg, type = 'success') {
+      const stack = document.getElementById('toast-stack');
+      const el = document.createElement('div');
+      el.className = 'toast ' + type;
+      const iconSvg = type === 'error'
+        ? '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+        : '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
+      el.innerHTML = iconSvg + '<span>' + escapeHtml(msg) + '</span>';
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 220);
+      }, 2800);
+    }
+
+    let selectedJobId = null;
+    let allJobs = [];
+    let jobFilter = 'all';
+    let lastJobDetail = null;
+    let currentShop = null;
+    let currentLoc = null;
+    let tariffPresets = [];
+    let configuredPrinters = [];
+    let winQueues = [];
+
+    function switchTab(id, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function setJobFilter(filter, btn) {
+      jobFilter = filter;
+      document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderJobsList();
+    }
+
+    function filteredJobs() {
+      const q = (document.getElementById('queue-search')?.value || '').trim().toLowerCase();
+      return allJobs.filter(j => {
+        if (q && !j.ticket.document_name.toLowerCase().includes(q)) return false;
+        if (jobFilter === 'pending') return ['Captured', 'Analysed', 'Quoted', 'Approved', 'Dispatched'].includes(j.state);
+        if (jobFilter === 'done') return ['Completed', 'Failed'].includes(j.state);
+        return true;
+      });
+    }
+
+    function renderJobsList() {
+      const jobs = filteredJobs();
+      document.getElementById('jobs-count').textContent = allJobs.length;
+      const el = document.getElementById('jobs-list');
+      if (!jobs.length) {
+        el.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">
+              <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+              </svg>
+            </div>
+            <span>${allJobs.length ? 'No matching jobs for this filter.' : 'No print jobs yet. Print to "Smart Print" or drop a PDF here.'}</span>
+          </div>`;
+        return;
+      }
+      el.innerHTML = jobs.map((j, i) => `
+        <div class="job-card ${j.ticket.job_id === selectedJobId ? 'active' : ''}" style="animation-delay:${Math.min(i * 30, 200)}ms" onclick="selectJob('${j.ticket.job_id}')">
+          <div class="job-title" style="justify-content:space-between;">
+            <span style="display:flex;align-items:center;gap:7px;min-width:0;">
+              <svg class="icon icon-sm" style="color:var(--muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+              </svg>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(j.ticket.document_name)}</span>
+            </span>
+            <button class="job-del" title="Remove job" onclick="event.stopPropagation();deleteJob('${j.ticket.job_id}')">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            </button>
+          </div>
+          <div class="job-meta">
+            <span>${j.analysis ? j.analysis.page_count + ' pg' : '...'} · ${j.ticket.copies}x</span>
+            <span class="state-tag ${j.state}">${j.state}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function loadJobs() {
+      try {
+        const res = await fetch('/api/jobs');
+        if (!res.ok) return;
+        allJobs = await res.json();
+        renderJobsList();
+        if (!selectedJobId && allJobs.length > 0) selectJob(allJobs[0].ticket.job_id);
+      } catch (err) {
+        console.error('loadJobs error:', err);
+      }
+    }
+
+    async function deleteJob(id) {
+      const res = await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+      if (!res.ok) return showToast('Could not delete job', 'error');
+      if (selectedJobId === id) {
+        selectedJobId = null;
+        lastJobDetail = null;
+        document.getElementById('copy-quote-btn').style.display = 'none';
+        document.getElementById('preview-pane').innerHTML = '<div class="empty-state"><span>Select a job to inspect pages and CMYK coverage.</span></div>';
+        document.getElementById('quote-pane').innerHTML = '<div class="empty-state"><span>Quotations and per-cartridge cost breakdowns will appear here.</span></div>';
+      }
+      await loadJobs();
+      showToast('Job removed from queue');
+    }
+
+    async function clearQueue(scope) {
+      if (scope === 'all' && allJobs.length > 0 && !confirm('Clear all jobs from the print queue?')) return;
+      const res = await fetch(`/api/jobs?scope=${encodeURIComponent(scope)}`, { method: 'DELETE' });
+      if (!res.ok) return showToast('Failed to clear queue', 'error');
+      const data = await res.json();
+      if (scope === 'all') {
+        selectedJobId = null;
+        lastJobDetail = null;
+      }
+      await loadJobs();
+      if (!allJobs.some(j => j.ticket.job_id === selectedJobId)) {
+        selectedJobId = allJobs[0]?.ticket.job_id || null;
+        if (selectedJobId) await selectJob(selectedJobId);
+        else {
+          document.getElementById('copy-quote-btn').style.display = 'none';
+          document.getElementById('preview-pane').innerHTML = '<div class="empty-state"><span>Select a job to inspect pages and CMYK coverage.</span></div>';
+          document.getElementById('quote-pane').innerHTML = '<div class="empty-state"><span>Quotations and per-cartridge cost breakdowns will appear here.</span></div>';
+        }
+      }
+      showToast(`Cleared ${data.removed} job(s)`);
+    }
+
+    async function handlePdfDrop(ev) {
+      ev.preventDefault();
+      document.getElementById('queue-pane').classList.remove('drag-over');
+      if (ev.dataTransfer?.files?.length) await uploadSelectedPdfs(ev.dataTransfer.files);
+    }
+
+    async function uploadSelectedPdfs(fileList) {
+      const files = Array.from(fileList).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+      if (!files.length) return showToast('Please select or drop .pdf files', 'error');
+      for (const f of files) {
+        const buf = await f.arrayBuffer();
+        const res = await fetch('/api/jobs/upload?name=' + encodeURIComponent(f.name), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf' },
+          body: buf
+        });
+        if (!res.ok) showToast(`Upload failed for ${f.name}`, 'error');
+      }
+    }
+
+    function openLightbox(url, label) {
+      document.getElementById('lightbox-title').textContent = label;
+      document.getElementById('lightbox-img').src = url;
+      document.getElementById('preview-lightbox').showModal();
+    }
+
+    function copyCurrentQuote() {
+      if (!lastJobDetail || !lastJobDetail.comparisons?.length) return;
+      const best = lastJobDetail.comparisons[0];
+      const b = best.breakdown;
+      const lines = [
+        `Document: ${lastJobDetail.job.ticket.document_name}`,
+        `Pages: ${lastJobDetail.job.analysis?.page_count || 0} | Sheets: ${b.physical_sheets}`,
+        `Best Option: ${best.printer_model} (${best.quality_mode})`,
+        `Final Price: ${b.final_price.toFixed(2)} ${b.currency} (Base ${b.base_cost.toFixed(2)} ${b.currency})`,
+        `Breakdown: Fixed ${b.total_fixed.toFixed(2)} | Ink ${b.var_consumables.toFixed(2)} | Paper ${b.var_paper.toFixed(2)} | Elec ${b.var_energy.toFixed(2)} | Wear ${b.var_wear.toFixed(2)}`
+      ];
+      navigator.clipboard.writeText(lines.join('\n')).then(
+        () => showToast('Quote copied to clipboard'),
+        () => showToast('Clipboard permission denied', 'error')
+      );
+    }
+
+    async function selectJob(id, ovCopies = null, ovDuplex = null) {
+      selectedJobId = id;
+      const params = new URLSearchParams();
+      if (ovCopies !== null) params.set('copies', String(ovCopies));
+      if (ovDuplex !== null) params.set('duplex', String(ovDuplex));
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`/api/jobs/${id}${qs}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      lastJobDetail = data;
+      document.getElementById('copy-quote-btn').style.display = data.comparisons?.length ? 'inline-flex' : 'none';
+
+      document.querySelectorAll('.job-card').forEach(c => {
+        c.classList.toggle('active', c.getAttribute('onclick')?.includes(id));
+      });
+
+      const prevEl = document.getElementById('preview-pane');
+      const pages = data.job.analysis?.pages || [];
+      const colorPages = pages.filter(p => p.is_color).length;
+      const avg = pages.length ? {
+        c: pages.reduce((a, p) => a + p.cyan, 0) / pages.length,
+        m: pages.reduce((a, p) => a + p.magenta, 0) / pages.length,
+        y: pages.reduce((a, p) => a + p.yellow, 0) / pages.length,
+        k: pages.reduce((a, p) => a + p.black, 0) / pages.length,
+      } : null;
+
+      if (data.job.state === 'Captured' || data.job.state === 'Analysed') {
+        prevEl.innerHTML = `<div class="analyzing-card"><svg class="icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Rendering page previews & measuring CMYK ink coverage...</span></div>`;
+        document.getElementById('quote-pane').innerHTML = `<div class="analyzing-card"><svg class="icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Calculating printer & quality cost matrix...</span></div>`;
+        return;
+      }
+
+      const headerBar = `
+        <div class="job-header-bar">
+          <strong style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(data.job.ticket.document_name)}</strong>
+          <span class="cmyk-pills" style="flex-shrink:0;">
+            <span>${pages.length} pg (${colorPages} Color)</span>
+          </span>
+        </div>`;
+
+      const thumbs = data.preview_urls.map((u, i) => {
+        const pg = pages[i];
+        const lbl = `Pg ${i + 1}${pg ? (pg.is_color ? ' · Color' : ' · B&W') : ''}`;
+        return `<div class="preview-box" style="animation-delay:${Math.min(i * 35, 220)}ms" onclick="openLightbox('${u}', '${lbl}')"><img src="${u}" alt="Page ${i + 1}" /><span>${lbl}</span></div>`;
+      }).join('');
+
+      const covRows = pages.map((p, i) => `
+        <div class="cov-row" style="animation-delay:${Math.min(i * 25, 180)}ms">
+          <span>Pg ${p.page_number} · ${p.is_color ? 'Color' : 'B&W'}</span>
+          <span class="cmyk-pills">
+            <span class="cmyk-item"><span class="dot C"></span>${(p.cyan*100).toFixed(1)}% <span class="mini-bar"><i style="width:${Math.min(p.cyan*100,100)}%;background:var(--cyan)"></i></span></span>
+            <span class="cmyk-item"><span class="dot M"></span>${(p.magenta*100).toFixed(1)}% <span class="mini-bar"><i style="width:${Math.min(p.magenta*100,100)}%;background:var(--magenta)"></i></span></span>
+            <span class="cmyk-item"><span class="dot Y"></span>${(p.yellow*100).toFixed(1)}% <span class="mini-bar"><i style="width:${Math.min(p.yellow*100,100)}%;background:var(--yellow)"></i></span></span>
+            <span class="cmyk-item"><span class="dot K"></span>${(p.black*100).toFixed(1)}% <span class="mini-bar"><i style="width:${Math.min(p.black*100,100)}%;background:var(--black-ink)"></i></span></span>
+          </span>
+        </div>
+      `).join('');
+
+      const avgSummary = avg
+        ? `<span class="cmyk-pills"><span class="cmyk-item"><span class="dot C"></span>${(avg.c*100).toFixed(0)}%</span><span class="cmyk-item"><span class="dot M"></span>${(avg.m*100).toFixed(0)}%</span><span class="cmyk-item"><span class="dot Y"></span>${(avg.y*100).toFixed(0)}%</span><span class="cmyk-item"><span class="dot K"></span>${(avg.k*100).toFixed(0)}%</span></span>`
+        : '';
+
+      const coverageDetails = pages.length ? `
+        <details class="collapsible">
+          <summary>
+            <span class="summary-left">
+              <svg class="icon icon-sm chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+              Per-Page CMYK Ink Coverage (${pages.length} pg)
+            </span>
+            ${avgSummary}
+          </summary>
+          <div class="collapsible-body">${covRows}</div>
+        </details>` : '';
+
+      prevEl.innerHTML = headerBar + `<div class="previews">${thumbs || '<div class="empty-state"><span>No previews generated</span></div>'}</div>` + coverageDetails;
+
+      const qEl = document.getElementById('quote-pane');
+      const canApprove = data.job.state === 'Quoted';
+      const activeCopies = ovCopies !== null ? ovCopies : data.job.ticket.copies;
+      const activeDuplex = ovDuplex !== null ? ovDuplex : data.job.ticket.duplex;
+      const overridesHtml = canApprove ? `
+        <div class="overrides">
+          <label>Copies <input id="ov-copies" type="number" min="1" value="${activeCopies}" onchange="recalcCurrentJob()"></label>
+          <label><input id="ov-duplex" type="checkbox" ${activeDuplex ? 'checked' : ''} onchange="recalcCurrentJob()"> Duplex (Double-Sided)</label>
+        </div>
+      ` : '';
+
+      qEl.innerHTML = overridesHtml + data.comparisons.map((c, idx) => {
+        const b = c.breakdown;
+        const chHtml = (b.channel_costs || []).map(ch =>
+          `<span class="ch-chip"><span class="dot ${escapeHtml(ch.channel)}"></span>${ch.channel}: ${ch.quantity_used.toFixed(3)} ${ch.unit} (${ch.cost.toFixed(2)} ${b.currency})</span>`
+        ).join('');
+        return `
+        <div class="quote-card ${idx === 0 ? 'best' : ''}" style="animation-delay:${Math.min(idx * 45, 220)}ms">
+          <div class="quote-top">
+            <span class="quote-title">
+              ${escapeHtml(c.printer_model)}
+              <span class="state-tag">${c.quality_mode}</span>
+              ${idx === 0 ? `<span class="best-badge"><svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Best</span>` : ''}
+            </span>
+            <span class="price">${b.final_price.toFixed(2)} ${b.currency}</span>
+          </div>
+          <div class="sub">${b.physical_sheets} physical sheet(s) · ${(b.confidence * 100).toFixed(0)}% confidence · Base ${b.base_cost.toFixed(2)} ${b.currency}</div>
+          ${b.warnings.map(w => `<div class="warn"><svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>${escapeHtml(w)}</span></div>`).join('')}
+          ${canApprove ? `
+            <div class="actions">
+              <button class="btn btn-primary" onclick="approveJob('${data.job.ticket.job_id}', '${c.printer_id}', '${c.quality_mode}', this)">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                Approve & Print
+              </button>
+              ${c.windows_queue_name ? `<button class="btn btn-ghost" onclick="openDriverProps('${escapeHtml(c.windows_queue_name)}')">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+                Driver
+              </button>` : ''}
+            </div>
+          ` : ''}
+          <details class="collapsible">
+            <summary>
+              <span class="summary-left">
+                <svg class="icon icon-sm chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                Cost & Cartridge Breakdown
+              </span>
+              <span style="font-family:var(--mono);font-size:10px;">Ink ${b.var_consumables.toFixed(2)} · Paper ${b.var_paper.toFixed(2)}</span>
+            </summary>
+            <div class="collapsible-body">
+              <div class="ledger-grid">
+                <div class="ledger-row"><span>Fixed + Overhead</span><strong>${b.total_fixed.toFixed(2)} ${b.currency}</strong></div>
+                <div class="ledger-row"><span>Ink / Toner</span><strong>${b.var_consumables.toFixed(2)} ${b.currency}</strong></div>
+                <div class="ledger-row"><span>Paper (+wastage)</span><strong>${b.var_paper.toFixed(2)} ${b.currency}</strong></div>
+                <div class="ledger-row"><span>Electricity</span><strong>${b.var_energy.toFixed(2)} ${b.currency}</strong></div>
+                <div class="ledger-row"><span>Hardware Wear</span><strong>${b.var_wear.toFixed(2)} ${b.currency}</strong></div>
+                <div class="ledger-row"><span>Base Cost</span><strong>${b.base_cost.toFixed(2)} ${b.currency}</strong></div>
+              </div>
+              ${chHtml ? `<div class="channels" style="margin-bottom:0">${chHtml}</div>` : ''}
+            </div>
+          </details>
+        </div>`;
+      }).join('') + (canApprove ? `<button class="btn btn-danger" style="width:100%;margin-top:6px;" onclick="cancelJob('${data.job.ticket.job_id}')"><svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>Cancel Job</button>` : '');
+    }
+
+    async function approveJob(jobId, printerId, qualityMode, btn) {
+      if (btn) btn.disabled = true;
+      try {
+        const copies = parseInt(document.getElementById('ov-copies')?.value || '1', 10);
+        const duplex = Boolean(document.getElementById('ov-duplex')?.checked);
+        const res = await fetch(`/api/jobs/${jobId}/approve`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ printer_id: printerId, quality_mode: qualityMode, copies, duplex })
+        });
+        const msg = await res.text();
+        if (!res.ok) showToast('Print dispatch error: ' + msg, 'error');
+        else showToast('Print job dispatched to spooler!');
+        await loadJobs();
+        await selectJob(jobId);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function openDriverProps(printerName) {
+      const res = await fetch('/api/windows-printers/properties', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ printer_name: printerName })
+      });
+      if (!res.ok) showToast(await res.text(), 'error');
+    }
+
+    async function cancelJob(jobId) {
+      await fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+      showToast('Job cancelled');
+      await loadJobs();
+      await selectJob(jobId);
+    }
+
+    async function openSettings() {
+      try {
+        const [shopRes, prRes, winRes, tarRes] = await Promise.all([
+          fetch('/api/shop').then(r => r.json()),
+          fetch('/api/printers').then(r => r.json()),
+          fetch('/api/windows-printers').then(r => r.json()).catch(() => []),
+          fetch('/api/tariffs').then(r => r.json())
+        ]);
+        currentShop = shopRes.shop;
+        currentLoc = shopRes.location;
+        configuredPrinters = prRes;
+        winQueues = winRes;
+        tariffPresets = tarRes;
+
+        if (currentShop) {
+          document.getElementById('s-policy').value = currentShop.pricing_policy;
+          document.getElementById('s-margin').value = currentShop.margin_or_markup;
+          document.getElementById('s-tax').value = currentShop.tax_rate;
+          document.getElementById('s-paper').value = currentShop.paper_cost_per_sheet;
+          document.getElementById('s-wastage').value = currentShop.paper_wastage_ratio;
+          document.getElementById('s-overhead').value = currentShop.monthly_shop_overhead;
+          document.getElementById('s-jobs').value = currentShop.expected_monthly_jobs;
+          document.getElementById('s-handling').value = currentShop.handling_cost_per_job;
+        }
+
+        document.getElementById('t-preset').innerHTML = '<option value="">-- Choose Preset --</option>' +
+          tariffPresets.map(t => `<option value="${t.id}">${escapeHtml(t.label)} (${t.profile.tariff_per_kwh.value} ${t.profile.currency}/kWh)</option>`).join('');
+        if (currentLoc) {
+          document.getElementById('t-region').value = currentLoc.region;
+          document.getElementById('t-currency').value = currentLoc.currency;
+          document.getElementById('t-rate').value = currentLoc.tariff_per_kwh.value;
+        }
+
+        const pOpts = configuredPrinters.map(p => `<option value="${p.id}">${escapeHtml(p.model)}</option>`).join('');
+        document.getElementById('p-select').innerHTML = pOpts;
+        document.getElementById('cal-printer').innerHTML = pOpts;
+        if (configuredPrinters.length) loadPrinterEditor(configuredPrinters[0].id);
+
+        document.getElementById('settings-modal').showModal();
+      } catch (err) {
+        showToast('Failed to open settings: ' + err, 'error');
+      }
+    }
+
+    function applyTariffPreset(presetId) {
+      const p = tariffPresets.find(x => x.id === presetId);
+      if (!p) return;
+      document.getElementById('t-region').value = p.profile.region;
+      document.getElementById('t-currency').value = p.profile.currency;
+      document.getElementById('t-rate').value = p.profile.tariff_per_kwh.value;
+    }
+
+    async function saveLocation() {
+      const loc = currentLoc || { region: '', currency: 'INR', tariff_per_kwh: { value: 8, unit: 'INR/kWh', source: 'Manual', confidence: 0.9 } };
+      loc.region = document.getElementById('t-region').value;
+      loc.currency = document.getElementById('t-currency').value;
+      loc.tariff_per_kwh.value = parseFloat(document.getElementById('t-rate').value);
+      loc.tariff_per_kwh.unit = `${loc.currency}/kWh`;
+      loc.tariff_per_kwh.source = 'Manual';
+      await fetch('/api/location', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(loc) });
+      if (selectedJobId) await selectJob(selectedJobId);
+      showToast('Location & electricity tariff saved');
+    }
+
+    function loadPrinterEditor(printerId) {
+      const p = configuredPrinters.find(x => x.id === printerId);
+      if (!p) return;
+      document.getElementById('p-win-queue').innerHTML = '<option value="">-- Unmapped --</option>' +
+        winQueues.map(w => `<option value="${escapeHtml(w.name)}" ${p.windows_queue_name === w.name ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('');
+      document.getElementById('p-price').value = p.purchase_price;
+      document.getElementById('p-life').value = p.useful_life_months;
+      document.getElementById('p-pages').value = p.expected_monthly_pages;
+      document.getElementById('p-maint').value = p.monthly_fixed_maintenance_budget;
+      document.getElementById('p-mdraft').value = p.draft_multiplier;
+      document.getElementById('p-mnorm').value = p.normal_multiplier;
+      document.getElementById('p-mhigh').value = p.high_multiplier;
+      document.getElementById('p-cartridges').innerHTML = p.consumables.map((c, idx) => `
+        <div class="cov-row" style="gap:8px;">
+          <strong style="width:76px;display:inline-flex;align-items:center;gap:6px;"><span class="dot ${escapeHtml(c.channel)}"></span>${c.channel}</strong>
+          <label>Price <input data-cidx="${idx}" data-field="purchase_price" type="number" step="10" value="${c.purchase_price}" style="width:70px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);padding:3px 5px;border-radius:4px;"></label>
+          <label>Cap(${c.capacity_unit}) <input data-cidx="${idx}" data-field="capacity" type="number" step="1" value="${c.capacity}" style="width:60px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);padding:3px 5px;border-radius:4px;"></label>
+          <label>Yield <input data-cidx="${idx}" data-field="rated_yield_pages" type="number" step="100" value="${c.rated_yield_pages}" style="width:70px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);padding:3px 5px;border-radius:4px;"></label>
+        </div>
+      `).join('');
+    }
+
+    async function savePrinterProfile() {
+      const id = document.getElementById('p-select').value;
+      const p = configuredPrinters.find(x => x.id === id);
+      if (!p) return;
+      p.windows_queue_name = document.getElementById('p-win-queue').value || null;
+      p.purchase_price = parseFloat(document.getElementById('p-price').value);
+      p.useful_life_months = parseInt(document.getElementById('p-life').value, 10);
+      p.expected_monthly_pages = parseInt(document.getElementById('p-pages').value, 10);
+      p.monthly_fixed_maintenance_budget = parseFloat(document.getElementById('p-maint').value);
+      p.draft_multiplier = parseFloat(document.getElementById('p-mdraft').value);
+      p.normal_multiplier = parseFloat(document.getElementById('p-mnorm').value);
+      p.high_multiplier = parseFloat(document.getElementById('p-mhigh').value);
+      document.querySelectorAll('#p-cartridges input').forEach(inp => {
+        const idx = parseInt(inp.dataset.cidx, 10);
+        const field = inp.dataset.field;
+        p.consumables[idx][field] = field === 'rated_yield_pages' ? parseInt(inp.value, 10) : parseFloat(inp.value);
+      });
+      await fetch('/api/printers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+      if (selectedJobId) await selectJob(selectedJobId);
+      showToast('Printer & cartridge prices saved');
+    }
+
+    async function saveShopSettings() {
+      if (!currentShop) return;
+      currentShop.pricing_policy = document.getElementById('s-policy').value;
+      currentShop.margin_or_markup = parseFloat(document.getElementById('s-margin').value);
+      currentShop.tax_rate = parseFloat(document.getElementById('s-tax').value);
+      currentShop.paper_cost_per_sheet = parseFloat(document.getElementById('s-paper').value);
+      currentShop.paper_wastage_ratio = parseFloat(document.getElementById('s-wastage').value);
+      currentShop.monthly_shop_overhead = parseFloat(document.getElementById('s-overhead').value);
+      currentShop.expected_monthly_jobs = parseInt(document.getElementById('s-jobs').value, 10);
+      currentShop.handling_cost_per_job = parseFloat(document.getElementById('s-handling').value);
+      await fetch('/api/shop', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(currentShop) });
+      if (selectedJobId) await selectJob(selectedJobId);
+      showToast('Shop & formula settings saved');
+    }
+
+    async function runCalibration() {
+      const res = await fetch('/api/calibrate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          printer_id: document.getElementById('cal-printer').value,
+          channel: document.getElementById('cal-channel').value,
+          actual_consumed: parseFloat(document.getElementById('cal-actual').value),
+          estimated_consumed: parseFloat(document.getElementById('cal-est').value)
+        })
+      });
+      const rec = await res.json();
+      showToast(`Calibrated alpha: ${rec.old_alpha.toFixed(3)} -> ${rec.new_alpha.toFixed(3)}`);
+      if (selectedJobId) await selectJob(selectedJobId);
+    }
+
+    async function rollbackCalibration() {
+      const res = await fetch('/api/calibrate/rollback', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          printer_id: document.getElementById('cal-printer').value,
+          channel: document.getElementById('cal-channel').value
+        })
+      });
+      if (!res.ok) return showToast(await res.text(), 'error');
+      const rec = await res.json();
+      showToast(`Rolled back alpha to ${rec.old_alpha.toFixed(3)}`);
+      if (selectedJobId) await selectJob(selectedJobId);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function recalcCurrentJob() {
+      if (!selectedJobId) return;
+      const copies = Math.max(1, parseInt(document.getElementById('ov-copies')?.value || '1', 10) || 1);
+      const duplex = Boolean(document.getElementById('ov-duplex')?.checked);
+      selectJob(selectedJobId, copies, duplex);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        openSettings();
+      } else if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement?.tagName !== 'INPUT')) {
+        e.preventDefault();
+        document.getElementById('queue-search')?.focus();
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'SELECT') {
+        const list = filteredJobs();
+        if (!list.length) return;
+        e.preventDefault();
+        const idx = list.findIndex(j => j.ticket.job_id === selectedJobId);
+        const next = e.key === 'ArrowDown' ? Math.min(idx + 1, list.length - 1) : Math.max(idx - 1, 0);
+        selectJob(list[next].ticket.job_id);
+      }
+    });
+
+    const sse = new EventSource('/api/events');
+    sse.addEventListener('job_captured', async (ev) => {
+      const isNew = selectedJobId !== ev.data;
+      selectedJobId = ev.data;
+      if (isNew) showToast('New print job captured');
+      await loadJobs();
+      await selectJob(ev.data);
+    });
+
+    loadJobs();
+  </script>
+</body>
+</html>

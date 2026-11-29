@@ -1,0 +1,227 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\begin{document}
+
+\title{Smart Print Cost Intelligence: A Local-First, Printer-Independent OS-Level Print Middleware with Calibrated Costing}
+
+\author{
+\IEEEauthorblockN{NITRROSO Contributors}
+\IEEEauthorblockA{\textit{NIT Raipur Open Source (NITRROSO)}\\
+National Institute of Technology Raipur, India\\
+\texttt{https://github.com/nitrroso}}
+}
+
+\maketitle
+
+\begin{abstract}
+Local photocopy and commercial print shops routinely charge flat per-page rates that fail to reflect actual resource consumption across heterogeneous documents, printer technologies, quality modes, and regional utility tariffs. Existing print-cost utilities either operate exclusively on manually uploaded PDF files or rely on proprietary vendor accounting suites tied to specific hardware ecosystems. We present the architecture and mathematical costing model of \textbf{Smart Print Cost Intelligence}, a local-first, open-source, printer-independent operating system (OS) print middleware. Rather than parsing proprietary application formats, the system intercepts rendered print jobs at an OS-level virtual print boundary, normalizes payloads into an inspectable intermediate representation, evaluates multi-printer and multi-setting quotations using a configurable, provenance-tracked cost model, and dispatches the user-approved job to the selected physical printer's native vendor driver. We analyse Windows print pipeline constraints---including legacy GDI/EMF paths, the XPS Print Filter Pipeline, and Windows Protected Print Mode (WPP)---and justify a Local IPP (Internet Printing Protocol) Virtual Printer design over fragile physical-queue spooler hooking. Finally, we formalize a modular default costing and periodic calibration model that separates fixed overhead allocation from variable consumable, paper, energy, and wear costs while tracking parameter provenance and estimation uncertainty.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Print Middleware, OS Print Pipeline, IPP Virtual Printer, Ink Coverage Estimation, Cost Accounting, Calibration, Open-Source Software.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Small and medium print shops operate heterogeneous printer fleets combining monochrome laser printers, colour inkjet tank systems, and multifunction devices, each with distinct cartridge yields, maintenance intervals, paper media costs, and power profiles. Despite this heterogeneity, flat per-page pricing remains standard practice: a sparse text page and a full-bleed photographic page are often billed identically, causing systematic undercharging on high-coverage colour jobs and overcharging on light text jobs.
+
+A naive software approach---building a standalone PDF cost calculator---breaks down in real print-shop workflows where customers submit Microsoft Word, Excel, PowerPoint, web pages, images, and design files. Requiring shopkeepers to manually export every document to PDF before quoting introduces operational friction and risks altering layout fidelity.
+
+This paper introduces \textbf{Smart Print Cost Intelligence}, an open-source, local-first print middleware developed under NITRROSO to:
+\begin{enumerate}
+    \item Intercept print jobs from \emph{any} OS-supported application through a unified virtual print workflow.
+    \item Analyse rendered page geometry, colour channels, and pixel coverage in a format-independent representation.
+    \item Estimate and compare job-specific costs across all compatible physical printers and quality/media configurations prior to physical printing.
+    \item Dispatch the approved job to the selected physical printer's existing vendor driver without replacing vendor drivers.
+    \item Reconcile estimated versus actual consumable usage over time via a periodic calibration loop.
+\end{enumerate}
+
+\section{System Requirements and Design Principles}
+\begin{itemize}
+    \item \textbf{Application Independence:} Analyse the OS-rendered print representation rather than maintaining parsers for proprietary file formats (\texttt{.docx}, \texttt{.xlsx}, \texttt{.psd}).
+    \item \textbf{Printer Independence:} Preserve existing vendor drivers; compare heterogeneous printers (e.g., monochrome laser vs.\ CMYK inkjet) side-by-side before dispatch.
+    \item \textbf{No Naive Coverage Equivalence:} Visual pixel coverage is \emph{not} a universal physical ink/toner volume measurement. Consumption depends on halftoning, under-colour removal (UCR/GCR), quality mode, media absorbency, and cleaning cycles. Estimates must expose confidence levels and parameter provenance.
+    \item \textbf{No Double Counting:} Fixed overhead (depreciation, shop rent, fixed maintenance) and variable costs (per-page wear, active energy, consumables) must be strictly partitioned.
+    \item \textbf{Local-First Privacy:} Print jobs frequently contain sensitive personal, academic, or commercial documents; all rendering, analysis, and storage must execute locally without cloud uploads.
+    \item \textbf{OS-Independent Core:} Pricing, calibration, and comparison logic must remain decoupled from Windows-specific spooler adapters to enable future Linux/CUPS and macOS support.
+\end{itemize}
+
+\section{OS-Level Print Interception Analysis}
+
+\subsection{Windows Print Subsystem Constraints}
+In Windows, applications emit print output through GDI (producing Enhanced Metafile, EMF, or RAW streams) or the XPS Print API (producing XPS packages)~\cite{ms_print_arch}. The Print Spooler (\texttt{spoolsv.exe}) persists jobs as paired \texttt{.SPL} (payload) and \texttt{.SHD} (metadata) files under \texttt{\%systemroot\%\textbackslash System32\textbackslash spool\textbackslash PRINTERS}~\cite{ms_spooler_api}, while v4 drivers process XPS streams inside the sandboxed Print Filter Pipeline (\texttt{printfilterpipelinesvc.exe})~\cite{ms_print_arch}.
+
+Crucially, Windows 11 introduces \textbf{Windows Protected Print Mode (WPP)}, which blocks third-party v3 and v4 printer drivers (including custom virtual printers and PC-Fax drivers) in favour of inbox IPP Class Drivers and Print Support Apps (PSAs), while shifting XPS rendering from \texttt{SYSTEM} to per-user security contexts~\cite{ms_wpp}.
+
+\subsection{Virtual Printer vs.\ Native Queue Interception}
+We evaluated two interception architectures (Table~\ref{tab:interception}):
+
+\begin{table}[t]
+\centering
+\caption{Comparison of Windows Print Interception Architectures}
+\label{tab:interception}
+\begin{tabular}{@{}p{2.2cm}p{2.8cm}p{2.8cm}@{}}
+\toprule
+\textbf{Dimension} & \textbf{Virtual Printer (Selected)} & \textbf{Physical-Queue Hooking} \\ \midrule
+Capture Format & Normalized PDF/XPS before PDL & Often opaque RAW PDL (PCL6, ESC/P, UFR II) \\
+Cross-Printer Routing & High: re-targetable to any vendor driver & Broken: printer-specific RAW stream \\
+Queue Stability & Isolated intermediary queue & Risk of stalling \texttt{spoolsv.exe} queues \\
+WPP Compatibility & High via Local IPP Everywhere~\cite{pwg_ipp_everywhere} & Blocked if relying on custom drivers~\cite{ms_wpp} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Built-in \emph{Microsoft Print to PDF} is unsuitable because it lacks native silent auto-save/redirection and forces an interactive Save dialog per job. Therefore, we adopt a \textbf{Local IPP Virtual Printer} listening on loopback (\texttt{localhost}), which Windows 10/11 natively supports via the inbox IPP Class Driver---avoiding custom kernel/v4 driver signing (EV/WHQL), surviving WPP, and aligning with Linux/CUPS. An inbox PostScript/XPS driver paired with a user-mode Port Monitor (\texttt{mfilemon}) remains a fallback for legacy setups.
+
+\subsection{End-to-End Middleware Pipeline}
+Figure~\ref{fig:arch} illustrates the decoupled pipeline. To prevent duplicate prints on offline-printer recovery or retries, every job transitions through an explicit idempotent state machine:
+\begin{equation*}
+\small
+\begin{gathered}
+\text{CAPTURED} \rightarrow \text{ANALYSED} \rightarrow \text{QUOTED} \\
+\rightarrow \text{APPROVED} \rightarrow \text{DISPATCHED} \rightarrow \{\text{COMPLETED}, \text{FAILED}\}.
+\end{gathered}
+\end{equation*}
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.95cm and 1.15cm,
+    box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=0.75cm, inner sep=4pt},
+    arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[box, fill=gray!10] (app) {Any App\\(Word, Chrome, PDF)};
+\node[box, fill=blue!10, right=of app] (ipp) {Smart Print\\(Local IPP Queue)};
+\node[box, fill=blue!10, right=of ipp] (norm) {Normalizer\\(PDF + JobTicket)};
+\node[box, fill=green!10, below=of norm] (core) {OS-Independent Core\\(Analysis + Cost Engine)};
+\node[box, fill=orange!15, left=of core] (ui) {Comparison UI\\(Price / Quality)};
+\node[box, fill=gray!10, left=of ui] (phys) {Physical Printer\\(Native Driver)};
+
+\draw[arr] (app) -- (ipp);
+\draw[arr] (ipp) -- (norm);
+\draw[arr] (norm) -- (core);
+\draw[arr] (core) -- (ui);
+\draw[arr] (ui) -- node[above, font=\scriptsize, yshift=2pt]{Approved} (phys);
+\end{tikzpicture}%
+}
+\caption{Local-first print middleware pipeline decoupling OS capture from the costing core and native physical dispatch.}
+\label{fig:arch}
+\end{figure}
+
+\section{Default Costing, Allocation, and Calibration Model}
+To keep quotations transparent and auditable, the system uses a short \textbf{master formula} backed by modular sub-formulas.
+
+\subsection{Master Pricing Formula}
+For a print job with allocated fixed cost $F$ and variable cost $V$, base cost is:
+\begin{equation}
+B = F + V
+\end{equation}
+Because profit \emph{margin} ($m \in [0, 1)$) and \emph{markup} ($\mu \ge 0$) are mathematically distinct, the engine models both explicitly alongside configurable tax rate $\tau \ge 0$:
+\begin{equation}
+P_{\text{margin}} = \left(\frac{B}{1 - m}\right)(1 + \tau), \qquad P_{\text{markup}} = B(1 + \mu)(1 + \tau)
+\end{equation}
+
+\subsection{Fixed Cost Allocation (\texorpdfstring{$F$}{F})}
+\begin{equation}
+F = F_{\text{printer}} + F_{\text{maintenance}} + F_{\text{shop}} + F_{\text{job}}
+\end{equation}
+\begin{enumerate}
+    \item \textbf{Printer Depreciation ($F_{\text{printer}}$):}
+    \begin{align}
+    D_{\text{monthly}} &= \frac{\text{Purchase\_price} - \text{Residual\_value}}{\text{Useful\_life\_months}}, \\
+    F_{\text{printer}} &= \frac{D_{\text{monthly}}}{\text{Expected\_monthly\_pages}} \cdot N_{\text{pages}}
+    \end{align}
+    \item \textbf{Fixed Maintenance ($F_{\text{maintenance}}$):}
+    \begin{equation}
+    F_{\text{maintenance}} = \frac{\text{Fixed\_maint\_budget}_{\text{monthly}}}{\text{Expected\_monthly\_pages}} \cdot N_{\text{pages}}
+    \end{equation}
+    \item \textbf{Shop Overhead ($F_{\text{shop}}$):}
+    \begin{equation}
+    F_{\text{shop}} = \frac{\text{Monthly\_shop\_overhead}}{\text{Expected\_monthly\_jobs}}
+    \end{equation}
+    \item \textbf{Job Handling / Setup ($F_{\text{job}}$):} $F_{\text{job}} = C_{\text{handling}} + C_{\text{setup}}$.
+\end{enumerate}
+
+\subsection{Variable Cost (\texorpdfstring{$V$}{V})}
+\begin{equation}
+V = C_{\text{consumables}} + C_{\text{paper}} + C_{\text{energy}} + C_{\text{wear}} + C_{\text{other}}
+\end{equation}
+\begin{enumerate}
+    \item \textbf{Ink / Toner ($C_{\text{consumables}}$):}
+    \begin{equation}
+    C_{\text{consumables}} = \sum_{k \in \{C, M, Y, K, \dots\}} Q_k \cdot R_k
+    \end{equation}
+    where $R_k$ is the unit cost of channel $k$. Anchored to ISO/IEC 19752 / 24712 5\%-coverage rated yields~\cite{iso_19752,iso_24712}, baseline consumption $Q_k$ is:
+    \begin{equation}
+    Q_k = \sum_{p=1}^{N_{\text{pages}}} \left(\frac{\text{Coverage}_{p,k}}{0.05}\right) \cdot \frac{\text{Capacity}_k}{\text{Rated\_yield}_k} \cdot \gamma_{\text{quality}} \cdot \alpha_{\text{cal}, k}
+    \end{equation}
+    where $\gamma_{\text{quality}}$ is a device-specific quality multiplier (default $1.0$ for Normal) and $\alpha_{\text{cal}, k}$ is the learned calibration coefficient (initialized to $1.0$).
+
+    \item \textbf{Paper ($C_{\text{paper}}$):} Distinguishes physical sheets from printed sides:
+    \begin{equation}
+    N_{\text{sheets}} = \text{Copies} \times \begin{cases} \lceil N_{\text{pages}} / 2 \rceil & \text{if Duplex} \\ N_{\text{pages}} & \text{if Simplex} \end{cases}
+    \end{equation}
+    \begin{equation}
+    C_{\text{paper}} = N_{\text{sheets}} \cdot (1 + w_{\text{paper}}) \cdot C_{\text{sheet}}(\text{size}, \text{media}, \text{GSM})
+    \end{equation}
+    where $w_{\text{paper}} \ge 0$ captures wastage/reprint allowance.
+
+    \item \textbf{Electricity ($C_{\text{energy}}$):}
+    \begin{equation}
+    E_{\text{job, kWh}} = \frac{P_{\text{active}} t_{\text{active}} + P_{\text{idle}} t_{\text{idle}} + P_{\text{warmup}} t_{\text{warmup}}}{3{,}600{,}000}
+    \end{equation}
+    \begin{equation}
+    C_{\text{energy}} = E_{\text{job, kWh}} \cdot \text{Tariff}_{\text{location}}
+    \end{equation}
+
+    \item \textbf{Wear / Replaceable Components ($C_{\text{wear}}$):}
+    \begin{equation}
+    C_{\text{wear}} = \sum_{r} \frac{\text{Replacement\_cost}_r}{\text{Expected\_life\_pages}_r} \cdot N_{\text{pages}}
+    \end{equation}
+    covering drums, fusers, printheads, rollers, and maintenance boxes (excluded from $F_{\text{maintenance}}$).
+    \item \textbf{Other Variable Costs ($C_{\text{other}}$):} Optional finishing (binding, lamination, variable labour).
+\end{enumerate}
+
+\subsection{Provenance Tracking and Periodic Calibration}
+Every parameter carries a provenance tag---$\text{Measured}$, $\text{Calibrated}$, $\text{Manufacturer-rated}$, $\text{Estimated}$, or $\text{Manual}$---and an associated confidence score. Because consumer printers rarely expose per-job ink consumption, calibration executes periodically upon cartridge/tank replacement using bounded exponential smoothing ($\lambda \in (0, 1]$):
+\begin{equation}
+\alpha_{\text{cal}, k}^{\text{new}} = (1 - \lambda)\,\alpha_{\text{cal}, k}^{\text{old}} + \lambda \left(\alpha_{\text{cal}, k}^{\text{old}} \cdot \frac{Q_{k, \text{actual\_period}}}{\sum_{j \in \text{period}} Q_{j, k, \text{estimated}}}\right)
+\end{equation}
+with full calibration history and rollback support. Parameter overrides resolve via a deterministic 6-tier precedence hierarchy: \textit{Global Defaults $\rightarrow$ Location/Tariff $\rightarrow$ Shop $\rightarrow$ Printer $\rightarrow$ Consumable/Quality $\rightarrow$ Per-Job Overrides}, evaluated inside a sandboxed expression grammar.
+
+\section{Open-Source Licensing Strategy}
+Under NITRROSO, dependency licensing governs distribution:
+\begin{itemize}
+    \item \textbf{Permissive Path (MIT / Apache-2.0):} Uses \textbf{PDFium}~\cite{pdfium_repo} (BSD-3-Clause / Apache-2.0) for PDF rasterization and thumbnailing alongside a custom RGB-to-CMYK coverage estimator and Local IPP Virtual Printer.
+    \item \textbf{Copyleft Path (AGPL-3.0):} Permits direct integration of \textbf{Ghostscript} (\texttt{-sDEVICE=inkcov}, AGPL-3.0)~\cite{ghostscript_agpl} and \texttt{mfilemon} (GPL-3.0).
+\end{itemize}
+Proprietary vendor accounting suites and commercial utilities are strictly excluded.
+
+\section{Phase 0 Evaluation Plan and Risks}
+A Phase 0 technical feasibility spike will validate: (1) cross-application capture from Microsoft Word, Excel, Chrome/Edge, a PDF reader, and an image viewer; (2) preservation of page count, dimensions, orientation, copies, and duplex intent; (3) per-page PNG thumbnailing and channel coverage analysis; and (4) layout-preserving dispatch to physical vendor drivers. Key risks include \texttt{PrintTicket}-to-\texttt{DEVMODE} mapping across heterogeneous drivers, complex transparency flattening, duplicate-print prevention on retries, and initial pre-calibration ink variance.
+
+\section{Conclusion}
+Smart Print Cost Intelligence replaces flat-rate guesswork with an OS-level, printer-independent middleware and a transparent, calibratable cost model. Immediate next steps are executing the Phase 0 Windows IPP proof of concept, conducting empirical shop calibration trials, and extending the adapter layer to Linux/CUPS.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
