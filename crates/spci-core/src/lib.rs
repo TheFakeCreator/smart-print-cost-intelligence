@@ -6,7 +6,7 @@ pub mod ports;
 pub mod precedence;
 pub mod tariffs;
 
-pub use analyzer::{analyze_pdf_file, analyze_rgb_page, AnalysisError};
+pub use analyzer::{analyze_pdf_file, analyze_rgb_page, bind_pdfium, AnalysisError};
 pub use costing::{calculate_quote, calibrate_alpha, CostingError};
 pub use formula::{evaluate_formula, FormulaError};
 pub use models::*;

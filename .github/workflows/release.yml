@@ -58,6 +58,10 @@ jobs:
           New-Item -ItemType Directory -Force dist/SmartPrintCostIntelligence-win64 | Out-Null
           Copy-Item target/${{ matrix.target }}/release/spci-desktop.exe dist/SmartPrintCostIntelligence-win64/SmartPrintCostIntelligence.exe
           Copy-Item target/${{ matrix.target }}/release/spci-cli.exe dist/SmartPrintCostIntelligence-win64/spci.exe
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz" -OutFile "pdfium-win-x64.tgz"
+          New-Item -ItemType Directory -Force pdfium_tmp | Out-Null
+          tar -xzf pdfium-win-x64.tgz -C pdfium_tmp
+          Copy-Item pdfium_tmp/bin/pdfium.dll dist/SmartPrintCostIntelligence-win64/pdfium.dll
           Copy-Item scripts/register_ipp_printer.ps1 dist/SmartPrintCostIntelligence-win64/
           Copy-Item scripts/enable_auto_popup.ps1 dist/SmartPrintCostIntelligence-win64/
           Copy-Item installer/SmartPrintSetup.ps1 dist/SmartPrintCostIntelligence-win64/
@@ -89,6 +93,10 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/${{ matrix.target }}/release/spci-desktop "$APP/Contents/MacOS/SmartPrintCostIntelligence"
           cp target/${{ matrix.target }}/release/spci-cli "$APP/Contents/MacOS/spci"
+          PDF_ARCH=$([ "${{ matrix.target }}" = "aarch64-apple-darwin" ] && echo "arm64" || echo "x64")
+          curl -fsSL -L "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-mac-${PDF_ARCH}.tgz" -o pdfium-mac.tgz
+          mkdir -p pdfium_tmp && tar -xzf pdfium-mac.tgz -C pdfium_tmp
+          cp pdfium_tmp/lib/libpdfium.dylib "$APP/Contents/MacOS/libpdfium.dylib"
 
           mkdir -p icon.iconset
           sips -z 16 16     assets/icon-1024.png --out icon.iconset/icon_16x16.png
@@ -123,10 +131,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           PKG="dist/deb"
-          mkdir -p "$PKG/DEBIAN" "$PKG/usr/local/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
+          mkdir -p "$PKG/DEBIAN" "$PKG/usr/local/bin" "$PKG/usr/local/lib" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
           cp target/${{ matrix.target }}/release/spci-desktop "$PKG/usr/local/bin/smart-print-cost-intelligence"
           cp target/${{ matrix.target }}/release/spci-cli "$PKG/usr/local/bin/spci"
           chmod 755 "$PKG/usr/local/bin/smart-print-cost-intelligence" "$PKG/usr/local/bin/spci"
+          curl -fsSL -L "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-linux-x64.tgz" -o pdfium-linux.tgz
+          mkdir -p pdfium_tmp && tar -xzf pdfium-linux.tgz -C pdfium_tmp
+          cp pdfium_tmp/lib/libpdfium.so "$PKG/usr/local/bin/libpdfium.so"
+          cp pdfium_tmp/lib/libpdfium.so "$PKG/usr/local/lib/libpdfium.so"
           cp assets/icon-1024.png "$PKG/usr/share/icons/hicolor/512x512/apps/smart-print-cost-intelligence.png"
 
           cat > "$PKG/DEBIAN/control" << 'EOF'

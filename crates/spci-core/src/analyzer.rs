@@ -65,16 +65,24 @@ pub fn analyze_rgb_page(page_number: u32, width_mm: f64, height_mm: f64, img: &R
 }
 
 /// Analyses a PDF file using PDFium and optionally writes PNG preview thumbnails into `preview_dir`.
+pub fn bind_pdfium() -> Result<Pdfium, String> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let bindings = exe_dir
+        .and_then(|dir| Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(&dir)).ok())
+        .or_else(|| Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path("./")).ok())
+        .or_else(|| Pdfium::bind_to_system_library().ok())
+        .ok_or_else(|| "Could not load pdfium library from exe directory, cwd, or system path".to_string())?;
+    Ok(Pdfium::new(bindings))
+}
+
 pub fn analyze_pdf_file(
     pdf_path: &Path,
     preview_dir: Option<&Path>,
     dpi: u16,
 ) -> Result<JobAnalysis, AnalysisError> {
-    let bindings = Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path("./"))
-        .or_else(|_| Pdfium::bind_to_system_library())
-        .map_err(|e| AnalysisError::PdfiumInit(e.to_string()))?;
-
-    let pdfium = Pdfium::new(bindings);
+    let pdfium = bind_pdfium().map_err(AnalysisError::PdfiumInit)?;
     let doc = pdfium
         .load_pdf_from_file(pdf_path, None)
         .map_err(|e| AnalysisError::PdfLoad(e.to_string()))?;

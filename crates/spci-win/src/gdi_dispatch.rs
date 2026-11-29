@@ -172,10 +172,7 @@ fn dispatch_pdf_gdi_win(
     };
 
     // Initialize PDFium
-    let bindings = Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path("./"))
-        .or_else(|_| Pdfium::bind_to_system_library())
-        .map_err(|e| WinPrintError::Api(format!("PDFium init failed: {e}")))?;
-    let pdfium = Pdfium::new(bindings);
+    let pdfium = spci_core::bind_pdfium().map_err(WinPrintError::Api)?;
     let doc = pdfium
         .load_pdf_from_file(pdf_path, None)
         .map_err(|e| WinPrintError::Api(format!("PDF load failed: {e}")))?;
