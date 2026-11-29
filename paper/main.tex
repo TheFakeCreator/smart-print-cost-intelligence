@@ -40,7 +40,7 @@ National Institute of Technology Raipur, India\\
 \maketitle
 
 \begin{abstract}
-Local photocopy and commercial print shops routinely charge flat per-page rates that fail to reflect actual resource consumption across heterogeneous documents, printer technologies, quality modes, and regional utility tariffs. Existing print-cost utilities either operate exclusively on manually uploaded PDF files or rely on proprietary vendor accounting suites tied to specific hardware ecosystems. We present the complete design, production Rust implementation, and empirical economic analysis of \textbf{Smart Print Cost Intelligence}, a local-first, open-source, printer-independent operating system (OS) print middleware. The system intercepts rendered print jobs via a loopback IPP/1.1 virtual printer (\texttt{127.0.0.1:6310}), pops open a native frameless desktop quotation interface in under 50\,ms, rasterizes pages via PDFium for per-channel CMYK ink coverage metering, evaluates multi-printer and multi-quality quotations using a provenance-tracked cost model, and dispatches approved jobs directly to physical printers via native Windows GDI. Quantitative evaluation across four document archetypes (3\% to 75\% coverage) demonstrates that flat-rate billing overcharges sparse text by up to 28\% while undercharging high-coverage colour jobs on cartridge devices, and reveals that ink-tank printers invert traditional B\&W-versus-colour unit economics. We further evaluate periodic exponential-smoothing calibration ($\lambda = 0.5$), duplex paper savings (50\%), and regional electricity tariff sensitivity, alongside a 19-test automated verification suite and cross-platform CI/CD installers for Windows, macOS, and Linux.
+Local photocopy and commercial print shops routinely charge flat per-page rates that fail to reflect actual resource consumption across heterogeneous documents, printer technologies, quality modes, job volumes, and regional utility tariffs. Existing print-cost utilities either operate exclusively on manually uploaded PDF files or rely on proprietary vendor accounting suites tied to specific hardware ecosystems. We present the complete design, production Rust implementation, and empirical economic analysis of \textbf{Smart Print Cost Intelligence}, a local-first, open-source, printer-independent operating system (OS) print middleware. The system intercepts rendered print jobs via a loopback IPP/1.1 virtual printer (\texttt{127.0.0.1:6310}), pops open a native frameless desktop quotation interface in under 50\,ms, rasterizes pages via PDFium for per-channel CMYK ink coverage metering, evaluates multi-printer and multi-quality quotations using an Activity-Based Costing (ABC) and concave volume-scaling model, and dispatches approved jobs directly to physical printers via native Windows GDI. Modeled evaluation across four document archetypes (3\% to 75\% coverage) and volume runs (1 to 300 pages) demonstrates realistic short-job pricing (INR~6.25 for 3-page text), smooth 21.4\% per-page bulk savings on 200-page theses, and exposes how flat-rate billing overcharges sparse text by 60\% while underpricing dense colour jobs. We further evaluate periodic exponential-smoothing calibration ($\lambda = 0.5$), duplex paper savings (50\%), and regional electricity tariff sensitivity, alongside a 21-test automated verification suite and cross-platform CI/CD installers for Windows, macOS, and Linux.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -137,7 +137,30 @@ Figure~\ref{fig:arch} illustrates the decoupled pipeline. To prevent duplicate p
 \end{figure}
 
 \section{Costing, Allocation, and Calibration Model}
-To keep quotations transparent and auditable, the system uses a short \textbf{master formula} backed by modular sub-formulas implemented in \texttt{spci-core}.
+To keep quotations transparent, reproducible, and auditable, \texttt{spci-core} implements a modular pricing model grounded in Activity-Based Costing (ABC)~\cite{cooper_kaplan_abc} and non-linear quantity-discount theory~\cite{dolan_quantity_discounts}. Table~\ref{tab:symbols} defines every model variable, its operational bounds, and the economic rationale for its inclusion.
+
+\begin{table}[t]
+\centering
+\caption{Formal Definitions, Units, and Rationale of Costing Parameters}
+\label{tab:symbols}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Symbol / Parameter} & \textbf{Definition \& Bounds} & \textbf{Why Included in Model} \\ \midrule
+$N_{\text{pages}},\, N_{\text{sheets}}$ & Printed sides vs.\ physical sheets ($\ge 1$) & Separates duplex sheet savings from ink/wear sides \\
+$F_{\text{printer}},\, F_{\text{maint}}$ & Amortized capex \& monthly upkeep (INR) & Recovers hardware depreciation per printed side \\
+$F_{\text{shop}},\, F_{\text{job}}$ & Page-level shop OH vs.\ job handling (INR) & Prevents flat rent from penalizing 1--3p jobs \\
+$\phi(N_{\text{pages}})$ & Concave volume scale factor $\in [\phi_{\min}, 1]$ & Smooth bulk efficiency for theses/books \\
+$\phi_{\min},\, \kappa$ & Discount floor $[0.25,1]$, decay $[0,0.05]$ & Bounds bulk discount above marginal cost \\
+$\text{Coverage}_{p,k}$ & Per-page CMYK pixel fraction $\in [0, 1]$ & Replaces flat-rate guessing with measured ink load \\
+$\gamma_{\text{quality}}$ & Draft ($0.8$), Normal ($1.0$), High ($1.3$) & Captures driver droplet/toner density scaling \\
+$\alpha_{\text{cal}, k}$ & Learned channel calibration ($\alpha_0 = 1.0$) & Corrects ISO 5\% yield vs.\ real UCR/cleaning loss \\
+$w_{\text{paper}},\, \lambda$ & Wastage ratio ($\ge 0$), smoothing $\in (0, 1]$ & Accounts for misfeeds and dampens noisy updates \\
+$m,\, \mu,\, \tau$ & Margin $[0, 1)$, markup ($\ge 0$), tax ($\ge 0$) & Eliminates margin-vs.-markup profit confusion \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
 \subsection{Master Pricing Formula with Concave Volume Scaling}
 Following Activity-Based Costing (ABC)~\cite{cooper_kaplan_abc} and non-linear quantity-discount theory~\cite{dolan_quantity_discounts}, the engine separates batch-level job handling ($F_{\text{job}}$) from page-proportional costs ($B_{\text{page}} = F_{\text{printer}} + F_{\text{maintenance}} + F_{\text{shop}} + V$). For $N_{\text{pages}} \ge 1$ printed sides, a smooth, bounded exponential scale factor $\phi(N_{\text{pages}}) \in [\phi_{\min}, 1.0]$ captures bulk paper procurement, continuous thermal efficiency, and amortized operator attention:
@@ -189,6 +212,14 @@ Every parameter carries a provenance tag ($\text{Measured}$, $\text{Calibrated}$
 \alpha_{\text{cal}, k}^{\text{new}} = (1 - \lambda)\,\alpha_{\text{cal}, k}^{\text{old}} + \lambda \left(\alpha_{\text{cal}, k}^{\text{old}} \cdot \frac{Q_{k, \text{actual\_period}}}{\sum_{j \in \text{period}} Q_{j, k, \text{estimated}}}\right)
 \end{equation}
 with full SQLite history and rollback support, plus a sandboxed recursive-descent formula evaluator for custom shop rules.
+
+\subsection{Design Rationale: Why Each Modeling Choice Is Used}
+\begin{itemize}
+    \item \textbf{Why ABC Separates $F_{\text{job}}$ from $F_{\text{shop}}$:} Traditional per-job overhead division ($\text{Rent}/\text{Jobs}$) charges a 3-page assignment the same INR~10 facility fee as a 200-page book. Allocating $F_{\text{shop}}$ per printed side while keeping only true batch-level counter handling in $F_{\text{job}}$ makes short jobs fair (INR~6.25 for 3 pages) without under-recovering monthly rent.
+    \item \textbf{Why Exponential $\phi(N)$ Instead of Step Slabs:} Tiered step discounts (e.g., ``10\% off above 50 pages'') create discontinuous price cliffs where 50 pages can cost less than 49 pages. Smooth bounded exponential decay guarantees $P'(N) > 0$ (no price inversions) and $P''(N) < 0$ (strictly decreasing per-page cost for books/theses), while $\phi_{\min}$ prevents bulk prices from dropping below paper and ink marginal cost.
+    \item \textbf{Why Margin and Markup Are Explicit:} Confusing a 25\% margin ($B/0.75 = 1.333B$) with a 25\% markup ($1.25B$) causes silent 6.7\% profit erosion; explicit policy selection prevents accounting drift.
+    \item \textbf{Why Bounded Calibration ($\alpha_{\text{cal}, k}$):} Visual CMYK pixel coverage is an objective prior, not a direct physical volume sensor. Clamping observed consumption ratios to $[0.25, 4.0]$ with $\lambda = 0.5$ absorbs unmodeled halftoning and head-cleaning losses while preventing single-batch anomalies from destabilizing future quotes.
+\end{itemize}
 
 \section{Implementation and Architecture}
 The system is implemented as a 7-crate Rust workspace (~3,800 lines of Rust + single-file zero-CDN Web UI) compiled under Apache-2.0 licensing~\cite{pdfium_repo}:
