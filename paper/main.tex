@@ -139,8 +139,12 @@ Figure~\ref{fig:arch} illustrates the decoupled pipeline. To prevent duplicate p
 \section{Costing, Allocation, and Calibration Model}
 To keep quotations transparent and auditable, the system uses a short \textbf{master formula} backed by modular sub-formulas implemented in \texttt{spci-core}.
 
-\subsection{Master Pricing Formula}
-For a print job with allocated fixed cost $F$ and variable cost $V$, base cost is $B = F + V$. Because profit \emph{margin} ($m \in [0, 1)$) and \emph{markup} ($\mu \ge 0$) are mathematically distinct, the engine models both explicitly alongside configurable tax rate $\tau \ge 0$:
+\subsection{Master Pricing Formula with Concave Volume Scaling}
+Following Activity-Based Costing (ABC)~\cite{cooper_kaplan_abc} and non-linear quantity-discount theory~\cite{dolan_quantity_discounts}, the engine separates batch-level job handling ($F_{\text{job}}$) from page-proportional costs ($B_{\text{page}} = F_{\text{printer}} + F_{\text{maintenance}} + F_{\text{shop}} + V$). For $N_{\text{pages}} \ge 1$ printed sides, a smooth, bounded exponential scale factor $\phi(N_{\text{pages}}) \in [\phi_{\min}, 1.0]$ captures bulk paper procurement, continuous thermal efficiency, and amortized operator attention:
+\begin{equation}
+\phi(N_{\text{pages}}) = \phi_{\min} + (1 - \phi_{\min}) \cdot e^{-\kappa (N_{\text{pages}} - 1)}
+\end{equation}
+with default floor $\phi_{\min} = 0.75$ and decay $\kappa = 0.008\,\text{side}^{-1}$. Adjusted base cost is $B = F_{\text{job}} + B_{\text{page}} \cdot \phi(N_{\text{pages}})$, guaranteeing strictly increasing total price ($P'(N) > 0$) and concave per-page scaling ($P''(N) < 0$ for standard book/thesis runs up to $N < 2/\kappa = 250$ pages). Because profit \emph{margin} ($m \in [0, 1)$) and \emph{markup} ($\mu \ge 0$) are mathematically distinct, both are modeled explicitly alongside tax rate $\tau \ge 0$:
 \begin{equation}
 P_{\text{margin}} = \left(\frac{B}{1 - m}\right)(1 + \tau), \qquad P_{\text{markup}} = B(1 + \mu)(1 + \tau)
 \end{equation}
@@ -149,11 +153,12 @@ P_{\text{margin}} = \left(\frac{B}{1 - m}\right)(1 + \tau), \qquad P_{\text{mark
 \begin{equation}
 F = F_{\text{printer}} + F_{\text{maintenance}} + F_{\text{shop}} + F_{\text{job}}
 \end{equation}
-where:
+where capacity-driven shop overhead is allocated per printed side rather than as a flat per-job penalty:
 \begin{align}
 F_{\text{printer}} &= \frac{\text{Purchase\_price} - \text{Residual\_value}}{\text{Useful\_life\_months} \cdot \text{Expected\_monthly\_pages}} \cdot N_{\text{pages}}, \\
 F_{\text{maintenance}} &= \frac{\text{Fixed\_maint\_budget}_{\text{monthly}}}{\text{Expected\_monthly\_pages}} \cdot N_{\text{pages}}, \\
-F_{\text{shop}} &= \frac{\text{Monthly\_shop\_overhead}}{\text{Expected\_monthly\_jobs}}, \qquad F_{\text{job}} = C_{\text{handling}} + C_{\text{setup}}.
+F_{\text{shop}} &= \frac{\text{Monthly\_shop\_overhead}}{\text{Expected\_monthly\_pages\_shop}} \cdot N_{\text{pages}}, \\
+F_{\text{job}} &= C_{\text{handling}} + C_{\text{setup}}.
 \end{align}
 
 \subsection{Variable Cost (\texorpdfstring{$V$}{V})}
@@ -165,7 +170,7 @@ V = C_{\text{consumables}} + C_{\text{paper}} + C_{\text{energy}} + C_{\text{wea
     \begin{equation}
     Q_k = \sum_{p=1}^{N_{\text{pages}}} \left(\frac{\text{Coverage}_{p,k}}{0.05}\right) \cdot \frac{\text{Capacity}_k}{\text{Rated\_yield}_k} \cdot \gamma_{\text{quality}} \cdot \alpha_{\text{cal}, k}
     \end{equation}
-    where $C_{\text{consumables}} = \sum_{k} Q_k \cdot R_k$, $\gamma_{\text{quality}}$ is a device-specific quality multiplier (default $0.65$ Draft, $1.00$ Normal, $1.45$ High), and $\alpha_{\text{cal}, k}$ is the learned calibration coefficient (initialized to $1.0$).
+    where $C_{\text{consumables}} = \sum_{k} Q_k \cdot R_k$, $\gamma_{\text{quality}}$ is a device-specific quality multiplier (default $0.80$ Draft, $1.00$ Normal, $1.30$ High), and $\alpha_{\text{cal}, k}$ is the learned calibration coefficient (initialized to $1.0$).
 
     \item \textbf{Paper ($C_{\text{paper}}$):} Distinguishes physical sheets from printed sides:
     \begin{equation}
@@ -199,25 +204,25 @@ The system is implemented as a 7-crate Rust workspace (~3,800 lines of Rust + si
 \section{Quantitative, Qualitative, and Business Analysis}
 
 \subsection{Quantitative Cost Sensitivity Across Document Archetypes}
-To evaluate cost behaviour without overclaiming a multi-week field trial, we construct a \textbf{modeled analytical benchmark} using our implemented \texttt{spci-core} engine grounded in published hardware and utility specifications: a cartridge-based \textbf{Mono Laser} (modeled after Brother HL-L2321D-class 537\,W active power and 2,000--2,600 page ISO/IEC 19752 yield~\cite{brother_l2321d_spec}, INR~18,000 purchase, INR~900/2,000-page default profile) and a \textbf{Color Ink Tank} (modeled after Epson EcoTank L3250-class 12--14\,W active power and 4,500--7,500 page ISO/IEC 24712 yields~\cite{epson_l3250_spec}, INR~16,000 purchase, INR~400/6,000-page K and INR~450/7,500-page C/M/Y default profile). Shop overhead parameters ($m=0.25$, $\tau=0.18$, paper INR~0.60/sheet, $w_{\text{paper}}=0.03$, overhead INR~4,000/500 jobs, handling INR~1.00/job) and the 10-page simplex document coverage archetypes (3\%, 12\%, 35\%, 75\%) are assumed representative workloads evaluated at CSPDCL's regional tariff (INR~6.50/kWh baseline preset; commercial LV-2.2A slabs range INR~7.50--9.00/kWh~\cite{cserc_tariff_lv2}). Table~\ref{tab:quant} and Figure~\ref{fig:coverage_cost} reveal three key findings:
+To evaluate cost behaviour without overclaiming a multi-week field trial, we construct a \textbf{modeled analytical benchmark} using our implemented \texttt{spci-core} engine grounded in published hardware and utility specifications: a cartridge-based \textbf{Mono Laser} (modeled after Brother HL-L2321D-class active power and ISO/IEC 19752 yield~\cite{brother_l2321d_spec}, INR~18,000 purchase, 36-month life, 5,000 pages/mo, INR~900/2,000-page K toner, 420\,W active) and a \textbf{Color InkTank} (modeled after Epson EcoTank L3250-class 18\,W active power and ISO/IEC 24712 yields~\cite{epson_l3250_spec}, adding C/M/Y bottles at INR~550/4,500 pages). Shop defaults ($m=0.25$, $\tau=0.18$, paper INR~0.45/sheet, $w_{\text{paper}}=0.02$, ABC shop overhead INR~4,000/20,000 pages, handling INR~0.50/job, $\phi_{\min}=0.75$, $\kappa=0.008$) and coverage archetypes (3\%, 12\%, 35\%, 75\%) are assumed representative workloads evaluated at an INR~8.00/kWh commercial tariff (within CSERC LV-2.2A slabs~\cite{cserc_tariff_lv2}). Table~\ref{tab:quant} and Figure~\ref{fig:coverage_cost} reveal three key findings:
 \begin{enumerate}
-    \item \textbf{Low-Coverage Fixed Dominance:} On a 3\% text job, ink is only INR~0.40 (1.4\% of final price on Ink Tank), whereas fixed job/overhead allocation accounts for INR~10.84.
-    \item \textbf{Inversion of Traditional Pricing:} Because Ink Tank bottles yield 6,000--7,500 pages at INR~400--450, a 12\% Academic Report costs INR~29.63 on Color Ink Tank versus INR~36.78 on cartridge Mono Laser---a 19.4\% saving that flat-rate shops fail to capture.
-    \item \textbf{High-Coverage Variance:} Moving from 3\% text to a 75\% full-bleed poster increases Color Ink Tank ink cost by $22.8\times$ (INR~0.40 $\rightarrow$ INR~9.13) and Mono Laser total price by $2.21\times$ (INR~30.97 $\rightarrow$ INR~68.50).
+    \item \textbf{Realistic Short-Job Pricing:} Allocating shop overhead per page via ABC rather than per job eliminates flat-fee distortion: a \textbf{3-page sparse text job (3\% K)} quotes at \textbf{INR~6.25} (INR~2.08/page) instead of an inflated INR~20+ under naive per-job overhead division.
+    \item \textbf{Coverage-Driven Inversion:} On a 10-page job, moving from 3\% text to a 75\% full-bleed poster increases Color InkTank ink cost by $9.2\times$ (INR~2.70 $\rightarrow$ INR~24.89) and final price by $2.84\times$ (INR~18.69 $\rightarrow$ INR~53.00).
+    \item \textbf{Flat-Rate Mispricing:} A flat INR~3.00/page (INR~30.00 for 10 pages) overcharges sparse text by 60\% (INR~30.00 vs.\ INR~18.73) while underpricing dense slides and posters on Color InkTank by 9--43\%.
 \end{enumerate}
 
 \begin{table}[t]
 \centering
-\caption{Modeled Cost Breakdown for 10-Page Simplex Jobs (INR, CSPDCL INR~6.50/kWh Preset)}
+\caption{Modeled Cost Breakdown for 10-Page Simplex Jobs (INR, ABC + $\phi(10)=0.983$)}
 \label{tab:quant}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 \textbf{Document Archetype} & \textbf{Mono Final} & \textbf{Color Final} & \textbf{Color Ink} & \textbf{Color/pg} \\ \midrule
-Sparse Text (3\% K) & INR~30.97 & INR~27.89 & INR~0.40 & INR~2.79 \\
-Academic Report (12\% CMYK) & INR~36.78 & INR~29.63 & INR~1.51 & INR~2.96 \\
-Dense Slides (35\% CMYK) & INR~46.55 & INR~33.97 & INR~4.27 & INR~3.40 \\
-Full Poster (75\% CMYK) & INR~68.50 & INR~41.63 & INR~9.13 & INR~4.16 \\
+Sparse Text (3\% K) & INR~18.73 & INR~18.69 & INR~2.70 & INR~1.87 \\
+Academic Report (12\% CMYK) & INR~18.73 & INR~22.09 & INR~4.90 & INR~2.21 \\
+Dense Slides (35\% CMYK) & INR~21.51 & INR~32.81 & INR~11.83 & INR~3.28 \\
+Full Poster (75\% CMYK) & INR~28.47 & INR~53.00 & INR~24.89 & INR~5.30 \\
 \bottomrule
 \end{tabular}%
 }
@@ -235,23 +240,49 @@ Full Poster (75\% CMYK) & INR~68.50 & INR~41.63 & INR~9.13 & INR~4.16 \\
     symbolic x coords={Text (3\%), Report (12\%), Slides (35\%), Poster (75\%)},
     xtick=data,
     x tick label style={font=\scriptsize},
-    ymin=0, ymax=80,
+    ymin=0, ymax=62,
     legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\scriptsize, draw=none},
     ymajorgrids=true,
     grid style=dashed,
 ]
-\addplot[fill=BrandSlate!70] coordinates {(Text (3\%), 30.97) (Report (12\%), 36.78) (Slides (35\%), 46.55) (Poster (75\%), 68.50)};
-\addplot[fill=BrandCyan] coordinates {(Text (3\%), 27.89) (Report (12\%), 29.63) (Slides (35\%), 33.97) (Poster (75\%), 41.63)};
-\addplot[fill=BrandAmber!85] coordinates {(Text (3\%), 40.00) (Report (12\%), 40.00) (Slides (35\%), 40.00) (Poster (75\%), 40.00)};
-\legend{Mono Laser, Color Ink Tank, Flat Rate (INR~4/pg)}
+\addplot[fill=BrandSlate!70] coordinates {(Text (3\%), 18.73) (Report (12\%), 18.73) (Slides (35\%), 21.51) (Poster (75\%), 28.47)};
+\addplot[fill=BrandCyan] coordinates {(Text (3\%), 18.69) (Report (12\%), 22.09) (Slides (35\%), 32.81) (Poster (75\%), 53.00)};
+\addplot[fill=BrandAmber!85] coordinates {(Text (3\%), 30.00) (Report (12\%), 30.00) (Slides (35\%), 30.00) (Poster (75\%), 30.00)};
+\legend{Mono Laser, Color InkTank, Flat Rate (INR~3/pg)}
 \end{axis}
 \end{tikzpicture}
-\caption{10-page job price across coverage archetypes: flat-rate billing (INR~40) overcharges sparse text by 29--43\% and severely undercharges high-coverage laser jobs.}
+\caption{10-page job price across coverage archetypes: flat-rate billing (INR~30) overcharges sparse text by 60\% and undercharges dense CMYK slides/posters.}
 \label{fig:coverage_cost}
 \end{figure}
 
+\subsection{Non-Linear Volume Scaling for Books and Theses}
+Figure~\ref{fig:volume_scaling} plots the concave volume trajectory from 1 page to a 300-page thesis/book under $\phi_{\min}=0.75, \kappa=0.008$. Total price increases monotonically for Mono Laser (5\% K: INR~2.91 $\rightarrow$ 7.10 at 3p $\rightarrow$ 21.51 at 10p $\rightarrow$ 338.46 at 200p $\rightarrow$ 489.57 at 300p), while per-page price decreases smoothly from INR~2.91/pg (1p) to INR~2.15/pg (10p) and INR~1.69/pg (200p thesis)---a 21.4\% per-page bulk efficiency gain over 10-page jobs.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth,
+    height=4.4cm,
+    xlabel={Printed Sides ($N_{\text{pages}}$)},
+    ylabel={Per-Page Price (INR/pg)},
+    xmin=0, xmax=300,
+    ymin=1.4, ymax=3.1,
+    ymajorgrids=true,
+    grid style=dashed,
+    legend style={at={(0.97,0.95)}, anchor=north east, font=\scriptsize},
+]
+\addplot[color=BrandSlate, mark=*, thick] coordinates {(1,2.91) (3,2.37) (10,2.15) (25,2.05) (50,1.95) (100,1.83) (150,1.75) (200,1.69) (300,1.63)};
+\addplot[color=BrandCyan, mark=square*, thick] coordinates {(1,2.96) (3,2.42) (10,2.21) (25,2.10) (50,2.01) (100,1.88) (150,1.80) (200,1.74) (300,1.68)};
+\legend{Mono Laser (5\% K), Color InkTank (12\% CMYK)}
+\end{axis}
+\end{tikzpicture}
+\caption{Concave economies-of-scale per-page pricing from 1-page handouts to 300-page theses ($\phi_{\min}=0.75, \kappa=0.008$).}
+\label{fig:volume_scaling}
+\end{figure}
+
 \subsection{Quality Mode Attribution and Duplex Savings}
-Figure~\ref{fig:quality_stack} decomposes the base cost of a 10-page Dense Slides job (35\% CMYK) on the Color Ink Tank across quality modes. Switching from \textit{High} (INR~36.99 final) to \textit{Draft} (INR~31.62 final) reduces ink cost by 55.2\% (INR~6.19 $\rightarrow$ INR~2.77), while enabling \textit{Duplex} reduces paper expenditure by exactly 50\% (INR~6.18 $\rightarrow$ INR~3.09).
+Figure~\ref{fig:quality_stack} decomposes the adjusted base cost of a 10-page Dense Slides job (35\% CMYK) on the Color InkTank across quality modes. Switching from \textit{High} (INR~38.30 final) to \textit{Draft} (INR~29.15 final) reduces ink cost by 38.4\% (INR~15.38 $\rightarrow$ INR~9.47), while enabling \textit{Duplex} reduces paper expenditure by exactly 50\% (INR~4.59 $\rightarrow$ INR~2.30).
 
 \begin{figure}[t]
 \centering
@@ -261,8 +292,8 @@ Figure~\ref{fig:quality_stack} decomposes the base cost of a 10-page Dense Slide
     bar width=22pt,
     width=\columnwidth,
     height=4.5cm,
-    ylabel={Base Cost (INR)},
-    symbolic x coords={Draft (0.65x), Normal (1.00x), High (1.45x)},
+    ylabel={Adjusted Base Cost (INR)},
+    symbolic x coords={Draft (0.80x), Normal (1.00x), High (1.30x)},
     xtick=data,
     x tick label style={font=\scriptsize},
     ymin=0, ymax=28,
@@ -270,14 +301,14 @@ Figure~\ref{fig:quality_stack} decomposes the base cost of a 10-page Dense Slide
     ymajorgrids=true,
     grid style=dashed,
 ]
-\addplot[fill=BrandSlate!65] coordinates {(Draft (0.65x), 10.84) (Normal (1.00x), 10.84) (High (1.45x), 10.84)};
-\addplot[fill=BrandEmerald!80] coordinates {(Draft (0.65x), 6.18) (Normal (1.00x), 6.18) (High (1.45x), 6.18)};
-\addplot[fill=BrandCyan] coordinates {(Draft (0.65x), 2.77) (Normal (1.00x), 4.27) (High (1.45x), 6.19)};
-\addplot[fill=BrandMagenta!80] coordinates {(Draft (0.65x), 0.30) (Normal (1.00x), 0.30) (High (1.45x), 0.30)};
+\addplot[fill=BrandSlate!65] coordinates {(Draft (0.80x), 3.73) (Normal (1.00x), 3.73) (High (1.30x), 3.73)};
+\addplot[fill=BrandEmerald!80] coordinates {(Draft (0.80x), 4.51) (Normal (1.00x), 4.51) (High (1.30x), 4.51)};
+\addplot[fill=BrandCyan] coordinates {(Draft (0.80x), 9.31) (Normal (1.00x), 11.63) (High (1.30x), 15.12)};
+\addplot[fill=BrandMagenta!80] coordinates {(Draft (0.80x), 0.98) (Normal (1.00x), 0.98) (High (1.30x), 0.98)};
 \legend{Fixed+OH, Paper, CMYK Ink, Wear+Elec}
 \end{axis}
 \end{tikzpicture}
-\caption{Base cost component attribution across quality modes for a 10-page 35\% CMYK slide deck.}
+\caption{Adjusted base cost component attribution across quality modes for a 10-page 35\% CMYK slide deck ($\phi(10)=0.983$).}
 \label{fig:quality_stack}
 \end{figure}
 
@@ -330,9 +361,9 @@ Offline Privacy & Yes & Cloud-risk & Intranet & \textbf{100\% Local} \\
 \end{table}
 
 \section{Verification and Release Engineering}
-All seven workspace crates pass strict static analysis (\texttt{cargo clippy --all-targets -- -D warnings}, 0 warnings) and an automated 19-test suite covering:
+All seven workspace crates pass strict static analysis (\texttt{cargo clippy --all-targets -- -D warnings}, 0 warnings) and an automated 21-test suite covering:
 \begin{itemize}
-    \item \textbf{\texttt{spci-core} (11 tests):} Pure-white B\&W detection, CMYK channel separation, duplex sheet halving, margin vs.\ markup divergence, monochrome fallback gating, sandboxed formula depth/division-by-zero guards, and parameter precedence.
+    \item \textbf{\texttt{spci-core} (13 tests):} Pure-white B\&W detection, CMYK channel separation, duplex sheet halving, margin vs.\ markup divergence, realistic 3-page short-job pricing, monotonic concave bulk volume scaling, monochrome fallback gating, sandboxed formula depth/division-by-zero guards, and parameter precedence.
     \item \textbf{\texttt{spci-ipp} (2 tests):} Binary IPP/1.1 packet codec roundtrip and live \texttt{Get-Printer-Attributes} / \texttt{Print-Job} server persistence.
     \item \textbf{\texttt{spci-store} (4 tests):} SQLite roundtrips, state-machine duplicate-dispatch rejection, calibration rollback, and queue clearing (\texttt{clear\_jobs}).
     \item \textbf{\texttt{spci-server} (2 tests):} End-to-end approval dispatch with \texttt{MockDispatcher}, \texttt{409 Conflict} duplicate-approval blocking, and \texttt{502 Bad Gateway} failure recovery.

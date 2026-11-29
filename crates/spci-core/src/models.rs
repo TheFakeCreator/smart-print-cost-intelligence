@@ -163,11 +163,29 @@ pub enum PricingPolicy {
     Markup,
 }
 
+fn default_expected_monthly_pages() -> u32 {
+    20_000
+}
+
+fn default_volume_discount_floor() -> f64 {
+    0.75
+}
+
+fn default_volume_discount_decay() -> f64 {
+    0.008
+}
+
+fn default_volume_discount_factor() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShopProfile {
     pub shop_name: String,
     pub monthly_shop_overhead: f64,
     pub expected_monthly_jobs: u32,
+    #[serde(default = "default_expected_monthly_pages")]
+    pub expected_monthly_pages: u32,
     pub handling_cost_per_job: f64,
     pub setup_cost_per_job: f64,
     pub paper_cost_per_sheet: f64,
@@ -176,6 +194,12 @@ pub struct ShopProfile {
     /// Margin m in [0, 1) or Markup mu >= 0 depending on pricing_policy
     pub margin_or_markup: f64,
     pub tax_rate: f64,
+    /// Minimum scale factor phi_min in [0.25, 1.0] for concave bulk volume pricing
+    #[serde(default = "default_volume_discount_floor")]
+    pub volume_discount_floor: f64,
+    /// Exponential decay rate kappa >= 0.0 per printed side for volume scaling
+    #[serde(default = "default_volume_discount_decay")]
+    pub volume_discount_decay: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -236,6 +260,8 @@ pub struct CostBreakdown {
     pub var_other: f64,
     pub total_variable: f64,
 
+    #[serde(default = "default_volume_discount_factor")]
+    pub volume_discount_factor: f64,
     pub base_cost: f64,
     pub final_price: f64,
     pub currency: String,

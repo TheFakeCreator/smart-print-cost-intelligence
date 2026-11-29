@@ -724,15 +724,18 @@ mod tests {
 
         let shop = ShopProfile {
             shop_name: "NITRROSO Print Lab".into(),
-            monthly_shop_overhead: 8000.0,
+            monthly_shop_overhead: 4000.0,
             expected_monthly_jobs: 800,
-            handling_cost_per_job: 0.0,
+            expected_monthly_pages: 20_000,
+            handling_cost_per_job: 0.50,
             setup_cost_per_job: 0.0,
             paper_cost_per_sheet: 0.45,
             paper_wastage_ratio: 0.02,
             pricing_policy: PricingPolicy::Margin,
             margin_or_markup: 0.25,
             tax_rate: 0.18,
+            volume_discount_floor: 0.75,
+            volume_discount_decay: 0.008,
         };
         store.save_shop(&shop).unwrap();
         assert_eq!(store.get_shop().unwrap().shop_name, "NITRROSO Print Lab");

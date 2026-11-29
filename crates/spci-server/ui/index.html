@@ -865,7 +865,10 @@
         <label>Paper Wastage Ratio<input id="s-wastage" type="number" step="0.01"></label>
         <label>Monthly Shop Overhead<input id="s-overhead" type="number" step="100"></label>
         <label>Expected Monthly Jobs<input id="s-jobs" type="number" step="10"></label>
+        <label>Expected Monthly Pages<input id="s-pages" type="number" step="500"></label>
         <label>Handling + Setup / Job<input id="s-handling" type="number" step="0.5"></label>
+        <label>Volume Scale Floor (0.25-1.0)<input id="s-vol-floor" type="number" step="0.05" min="0.25" max="1.0"></label>
+        <label>Volume Decay Rate (kappa)<input id="s-vol-decay" type="number" step="0.001" min="0" max="0.05"></label>
       </div>
       <button class="btn btn-primary" style="width:100%;" onclick="saveShopSettings()">
         <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1337,7 +1340,10 @@
           document.getElementById('s-wastage').value = currentShop.paper_wastage_ratio;
           document.getElementById('s-overhead').value = currentShop.monthly_shop_overhead;
           document.getElementById('s-jobs').value = currentShop.expected_monthly_jobs;
+          document.getElementById('s-pages').value = currentShop.expected_monthly_pages ?? 20000;
           document.getElementById('s-handling').value = currentShop.handling_cost_per_job;
+          document.getElementById('s-vol-floor').value = currentShop.volume_discount_floor ?? 0.75;
+          document.getElementById('s-vol-decay').value = currentShop.volume_discount_decay ?? 0.008;
         }
 
         document.getElementById('t-preset').innerHTML = '<option value="">-- Choose Preset --</option>' +
@@ -1432,7 +1438,10 @@
       currentShop.paper_wastage_ratio = parseFloat(document.getElementById('s-wastage').value);
       currentShop.monthly_shop_overhead = parseFloat(document.getElementById('s-overhead').value);
       currentShop.expected_monthly_jobs = parseInt(document.getElementById('s-jobs').value, 10);
+      currentShop.expected_monthly_pages = parseInt(document.getElementById('s-pages').value, 10);
       currentShop.handling_cost_per_job = parseFloat(document.getElementById('s-handling').value);
+      currentShop.volume_discount_floor = parseFloat(document.getElementById('s-vol-floor').value);
+      currentShop.volume_discount_decay = parseFloat(document.getElementById('s-vol-decay').value);
       await fetch('/api/shop', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(currentShop) });
       if (selectedJobId) await selectJob(selectedJobId);
       showToast('Shop & formula settings saved');

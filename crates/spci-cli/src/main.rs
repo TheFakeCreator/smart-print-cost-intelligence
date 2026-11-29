@@ -189,15 +189,18 @@ async fn main() {
 fn default_shop() -> ShopProfile {
     ShopProfile {
         shop_name: "NITRROSO Demo Shop".into(),
-        monthly_shop_overhead: 10_000.0,
+        monthly_shop_overhead: 4_000.0,
         expected_monthly_jobs: 1000,
-        handling_cost_per_job: 0.0,
+        expected_monthly_pages: 20_000,
+        handling_cost_per_job: 0.50,
         setup_cost_per_job: 0.0,
-        paper_cost_per_sheet: 0.50,
+        paper_cost_per_sheet: 0.45,
         paper_wastage_ratio: 0.02,
         pricing_policy: PricingPolicy::Margin,
         margin_or_markup: 0.25,
         tax_rate: 0.18,
+        volume_discount_floor: 0.75,
+        volume_discount_decay: 0.008,
     }
 }
 

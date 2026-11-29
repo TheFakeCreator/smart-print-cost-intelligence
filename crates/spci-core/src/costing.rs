@@ -38,9 +38,9 @@ pub fn calculate_quote(
             "expected_monthly_pages and useful_life_months must be > 0".to_string(),
         ));
     }
-    if shop.expected_monthly_jobs == 0 {
+    if shop.expected_monthly_jobs == 0 || shop.expected_monthly_pages == 0 {
         return Err(CostingError::InvalidParameter(
-            "expected_monthly_jobs must be > 0".to_string(),
+            "expected_monthly_jobs and expected_monthly_pages must be > 0".to_string(),
         ));
     }
 
@@ -65,7 +65,7 @@ pub fn calculate_quote(
     let fixed_printer = (d_monthly / printer.expected_monthly_pages as f64) * n_pages;
     let fixed_maintenance =
         (printer.monthly_fixed_maintenance_budget / printer.expected_monthly_pages as f64) * n_pages;
-    let fixed_shop = shop.monthly_shop_overhead / shop.expected_monthly_jobs as f64;
+    let fixed_shop = (shop.monthly_shop_overhead / shop.expected_monthly_pages as f64) * n_pages;
     let fixed_job = shop.handling_cost_per_job + shop.setup_cost_per_job;
     let total_fixed = fixed_printer + fixed_maintenance + fixed_shop + fixed_job;
 
@@ -139,8 +139,16 @@ pub fn calculate_quote(
     let var_other = 0.0;
     let total_variable = var_consumables + var_paper + var_energy + var_wear + var_other;
 
-    // --- Master Formula ---
-    let base_cost = total_fixed + total_variable;
+    // --- Master Formula (ABC + Concave Economies of Scale) ---
+    let phi_min = shop.volume_discount_floor.clamp(0.25, 1.0);
+    let kappa = shop.volume_discount_decay.clamp(0.0, 0.05);
+    let volume_discount_factor = if n_pages <= 1.0 {
+        1.0
+    } else {
+        phi_min + (1.0 - phi_min) * (-kappa * (n_pages - 1.0)).exp()
+    };
+    let page_proportional_cost = fixed_printer + fixed_maintenance + fixed_shop + total_variable;
+    let base_cost = fixed_job + page_proportional_cost * volume_discount_factor;
     let pre_tax = match shop.pricing_policy {
         PricingPolicy::Margin => {
             if !(0.0..1.0).contains(&shop.margin_or_markup) {
@@ -171,6 +179,7 @@ pub fn calculate_quote(
         var_wear,
         var_other,
         total_variable,
+        volume_discount_factor,
         base_cost,
         final_price,
         currency: location.currency.clone(),
@@ -263,15 +272,18 @@ mod tests {
     fn sample_shop(policy: PricingPolicy) -> ShopProfile {
         ShopProfile {
             shop_name: "NITRROSO Copy".into(),
-            monthly_shop_overhead: 10_000.0,
+            monthly_shop_overhead: 4_000.0,
             expected_monthly_jobs: 1000,
-            handling_cost_per_job: 0.0,
+            expected_monthly_pages: 20_000,
+            handling_cost_per_job: 0.50,
             setup_cost_per_job: 0.0,
-            paper_cost_per_sheet: 0.50,
-            paper_wastage_ratio: 0.0,
+            paper_cost_per_sheet: 0.45,
+            paper_wastage_ratio: 0.02,
             pricing_policy: policy,
-            margin_or_markup: 0.20,
+            margin_or_markup: 0.25,
             tax_rate: 0.18,
+            volume_discount_floor: 0.75,
+            volume_discount_decay: 0.008,
         }
     }
 
@@ -315,7 +327,7 @@ mod tests {
         let quote = calculate_quote(&ticket, &analysis, &sample_printer(false), &sample_shop(PricingPolicy::Margin), &sample_location(), false).unwrap();
         // 5 pages duplex = 3 sheets/copy * 2 copies = 6 sheets
         assert_eq!(quote.physical_sheets, 6);
-        assert!((quote.var_paper - 3.0).abs() < 1e-6);
+        assert!((quote.var_paper - 2.754).abs() < 1e-6);
     }
 
     #[test]
@@ -389,5 +401,95 @@ mod tests {
     fn calibration_smooths_alpha_toward_observed_ratio() {
         let next = calibrate_alpha(1.0, 120.0, 100.0, 0.5);
         assert!((next - 1.1).abs() < 1e-6);
+    }
+
+    fn make_mono_job(page_count: u32, black_cov: f64) -> (JobTicket, JobAnalysis) {
+        let ticket = JobTicket {
+            job_id: Uuid::new_v4(),
+            document_name: format!("job_{page_count}p.pdf"),
+            copies: 1,
+            duplex: false,
+            requested_color: false,
+            quality_mode: QualityMode::Normal,
+            paper_size: "A4".into(),
+            captured_at: Utc::now(),
+        };
+        let analysis = JobAnalysis {
+            page_count,
+            color_pages: 0,
+            bw_pages: page_count,
+            pages: (1..=page_count)
+                .map(|p| PageCoverage {
+                    page_number: p,
+                    width_mm: 210.0,
+                    height_mm: 297.0,
+                    is_color: false,
+                    cyan: 0.0,
+                    magenta: 0.0,
+                    yellow: 0.0,
+                    black: black_cov,
+                })
+                .collect(),
+        };
+        (ticket, analysis)
+    }
+
+    #[test]
+    fn three_page_job_realistic_pricing() {
+        let (ticket, analysis) = make_mono_job(3, 0.05);
+        let quote = calculate_quote(
+            &ticket,
+            &analysis,
+            &sample_printer(false),
+            &sample_shop(PricingPolicy::Margin),
+            &sample_location(),
+            false,
+        )
+        .unwrap();
+        // Realistic 3-page mono print should be around INR 5-8 total, not INR 20+
+        assert!(
+            quote.final_price >= 4.0 && quote.final_price <= 9.0,
+            "unexpected 3-page price: {}",
+            quote.final_price
+        );
+    }
+
+    #[test]
+    fn bulk_volume_scaling_is_monotonic_and_concave() {
+        let printer = sample_printer(false);
+        let shop = sample_shop(PricingPolicy::Margin);
+        let loc = sample_location();
+
+        let quotes: Vec<(u32, f64)> = [3, 10, 50, 200]
+            .into_iter()
+            .map(|n| {
+                let (ticket, analysis) = make_mono_job(n, 0.05);
+                let q = calculate_quote(&ticket, &analysis, &printer, &shop, &loc, false).unwrap();
+                (n, q.final_price)
+            })
+            .collect();
+
+        // Total price strictly increases with page count
+        for w in quotes.windows(2) {
+            assert!(
+                w[1].1 > w[0].1,
+                "total price did not increase: {}p={} vs {}p={}",
+                w[0].0,
+                w[0].1,
+                w[1].0,
+                w[1].1
+            );
+            // Per-page price strictly decreases (concave economies of scale)
+            let pp0 = w[0].1 / w[0].0 as f64;
+            let pp1 = w[1].1 / w[1].0 as f64;
+            assert!(
+                pp1 < pp0,
+                "per-page price did not decrease: {}p={:.3}/pg vs {}p={:.3}/pg",
+                w[0].0,
+                pp0,
+                w[1].0,
+                pp1
+            );
+        }
     }
 }
